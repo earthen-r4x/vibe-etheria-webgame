@@ -221,3 +221,5 @@ svg.ui { width: 1.25em; height: 1.25em; flex: none; vertical-align: -0.28em; }
   button:hover { filter: brightness(1.08); }
   .slot:hover { z-index: 2; }
 }
+/* Narrow landscape phones: keep the hotbar clear of the action buttons. */
+@media (orientation: landscape) and (max-width: 720px) { #app[data-touch-active='true'] .bottom { right: 230px; } }

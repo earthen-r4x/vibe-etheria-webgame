@@ -10,6 +10,18 @@
     <main id="app" data-touch-active="false" data-phase="menu">
       <div id="game-stage"></div>
       <div id="ui-root">
+        <!-- First in the layer order: the joystick area must never cover the HUD or a panel. -->
+        <div id="touch-controls" class="touch-controls">
+          <div id="move-zone" aria-hidden="true"></div>
+          <div id="stick" aria-label="Cần điều khiển"><div id="stick-knob"></div></div>
+          <div class="touch-buttons">
+            <button type="button" id="btn-interact" data-icon="hand" aria-label="Nhặt"></button>
+            <button type="button" id="btn-run" aria-pressed="false" data-icon="run" aria-label="Chạy"></button>
+            <button type="button" id="btn-jump" data-icon="jump" aria-label="Nhảy"></button>
+            <button type="button" id="btn-sit" aria-label="Ngồi"></button>
+            <button type="button" id="btn-attack" aria-label="Đánh"></button>
+          </div>
+        </div>
         <div id="hud" hidden>
           <div id="runtime-stats" class="runtime-stats panel" hidden>
             <span>FPS <b id="stat-fps">0</b></span>
@@ -210,17 +222,6 @@
           <div class="actions"><button id="btn-custom-settings-close" type="button" class="primary-btn">Lưu và đóng</button></div>
         </section>
 
-        <div id="touch-controls" class="touch-controls">
-          <div id="move-zone" aria-hidden="true"></div>
-          <div id="stick" aria-label="Cần điều khiển"><div id="stick-knob"></div></div>
-          <div class="touch-buttons">
-            <button type="button" id="btn-interact" data-icon="hand" aria-label="Nhặt"></button>
-            <button type="button" id="btn-run" aria-pressed="false" data-icon="run" aria-label="Chạy"></button>
-            <button type="button" id="btn-jump" data-icon="jump" aria-label="Nhảy"></button>
-            <button type="button" id="btn-sit" aria-label="Ngồi"></button>
-            <button type="button" id="btn-attack" aria-label="Đánh"></button>
-          </div>
-        </div>
       </div>
     </main>
     <script type="module" src="/src/main.ts"></script>
