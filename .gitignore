@@ -2,6 +2,10 @@
 node_modules/
 dist/
 *.tsbuildinfo
+*.zip
+etheria-copilot-source.zip
+*.tar
+*.tar.gz
 
 # Logs & OS files
 logs/
@@ -16,8 +20,22 @@ playwright-report/
 blob-report/
 playwright/.cache/
 coverage/
+.vitest-cache/
 
 # Environment & local secrets
 .env
 .env.local
 .env.*.local
+
+# Editor / IDE / AI workspace files
+.vscode/
+.cursor/
+.agents/
+.mcp.json
+*.code-workspace
+
+# Local media and generated archives
+audio/
+*.mp4
+*.webm
+*.mov
