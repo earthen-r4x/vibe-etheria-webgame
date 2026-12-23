@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Etheria</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1l5 7-5 7-5-7z' fill='%236fe3ff'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <main id="app" data-touch-active="false" data-phase="menu">
+      <div id="game-stage"></div>
+      <div id="ui-root">
+        <div id="hud" hidden>
+          <div id="runtime-stats" class="runtime-stats panel" hidden>
+            <span>FPS <b id="stat-fps">0</b></span>
+            <span>Frame <b id="stat-frame">0 ms</b></span>
+            <span>Ping <b id="stat-ping">-- ms</b></span>
+            <span>Loss <b id="stat-loss">0%</b></span>
+            <span>Server <b id="stat-server">--</b></span>
+          </div>
+          <div class="vitals panel">
+            <div class="bar hp" title="Máu"><span data-icon="heart" aria-label="Máu"></span><div class="track"><i id="hp-fill"></i></div><b id="hp-text"></b></div>
+            <div class="bar stamina" id="stamina-bar" title="Thể lực"><span data-icon="bolt" aria-label="Thể lực"></span><div class="track"><i id="stamina-fill"></i></div><b id="stamina-text"></b></div>
+            <div class="bar hunger" title="Đói"><span data-icon="food" aria-label="Đói"></span><div class="track"><i id="hunger-fill"></i></div><b id="hunger-text"></b></div>
+            <div class="bar thirst" title="Khát"><span data-icon="drop" aria-label="Khát"></span><div class="track"><i id="thirst-fill"></i></div><b id="thirst-text"></b></div>
+            <div class="bar mana" title="Phép"><span data-icon="spark" aria-label="Phép"></span><div class="track"><i id="mana-fill"></i></div><b id="mana-text"></b></div>
+            <div class="xp" title="Cấp độ"><span class="level" data-icon="star" aria-label="Cấp"><b id="hud-level"></b></span><div class="track"><i id="xp-fill"></i></div></div>
+            <div class="temp"><span title="Thân nhiệt" data-icon="temp" aria-label="Thân nhiệt"><b id="hud-temp"></b></span><em id="hud-status"></em></div>
+          </div>
+          <div class="corner">
+            <div class="menu-row">
+              <button id="btn-inventory" type="button" class="icon-btn" data-icon="bag" aria-label="Túi đồ" title="Túi đồ (I)"></button>
+              <button id="btn-character" type="button" class="icon-btn" data-icon="person" aria-label="Nhân vật" title="Nhân vật (Tab)"><i id="points-badge" hidden></i></button>
+              <button id="btn-multiplayer" type="button" class="icon-btn" data-icon="person" aria-label="Multiplayer" title="Multiplayer"></button>
+              <button id="btn-map" type="button" class="icon-btn" data-icon="map" aria-label="Bản đồ" title="Bản đồ (M)"></button>
+              <button id="btn-pause" type="button" class="icon-btn" data-icon="pause" aria-label="Tạm dừng" title="Tạm dừng (Esc)"></button>
+            </div>
+            <div class="map-col">
+              <canvas id="minimap" width="150" height="150" aria-label="Bản đồ nhỏ"></canvas>
+              <span class="panel clock"><span id="clock-icon"></span><b id="hud-clock">09:00</b></span>
+            </div>
+          </div>
+          <div id="toasts" aria-live="polite"></div>
+          <div class="action-info"><p id="hud-craft" class="panel" hidden></p><p id="hud-prompt"></p></div>
+          <div class="bottom"><div id="spellbar"></div><div id="hotbar"></div>
+          <p class="hint">WASD đi · Shift chạy · Space nhảy · C ngồi/lăn · Chuột trái đánh, khai thác, dùng · E nhặt · 1-5 chọn ô · Q R F phép · I túi · Tab nhân vật · M bản đồ</p></div>
+        </div>
+
+        <section id="screen-menu" class="overlay-card">
+          <p class="eyebrow">Sinh tồn giữa tàn tích</p>
+          <h1>ETHERIA</h1>
+          <p class="subtitle">Thu thập, chế tạo và sống sót qua đêm lạnh.</p>
+          <div class="actions">
+            <button id="btn-start" type="button" class="primary-btn">Vào thế giới</button>
+            <button id="btn-account" type="button" class="secondary-btn" hidden>Đăng nhập</button>
+            <button id="btn-menu-settings" type="button" class="secondary-btn">Cài đặt</button>
+          </div>
+          <p id="account-status" class="account-status" aria-live="polite"></p>
+        </section>
+
+        <section id="screen-account" class="overlay-card modal" hidden>
+          <h2>Tài khoản</h2>
+          <form id="account-form">
+            <label>Email <input type="email" name="email" autocomplete="email" required /></label>
+            <label>Mật khẩu <input type="password" name="password" autocomplete="current-password" minlength="6" required /></label>
+            <div class="actions">
+              <button type="submit" name="mode" value="in" class="primary-btn">Đăng nhập</button>
+              <button type="submit" name="mode" value="up" class="secondary-btn">Tạo tài khoản</button>
+            </div>
+          </form>
+          <div id="account-signed" class="actions" hidden>
+            <button id="btn-save-now" type="button" class="primary-btn">Lưu ngay</button>
+            <button id="btn-sign-out" type="button" class="secondary-btn">Đăng xuất</button>
+          </div>
+          <p id="account-message" aria-live="polite"></p>
+          <div class="actions"><button id="btn-account-close" type="button" class="secondary-btn">Đóng</button></div>
+        </section>
+
+        <section id="screen-pause" class="overlay-card" hidden>
+          <div class="pause-head">
+            <p class="eyebrow">Thế giới đang chờ</p>
+            <h2>Tạm dừng</h2>
+            <p class="subtitle">Chỉnh cài đặt hoặc tiếp tục hành trình.</p>
+          </div>
+          <div class="pause-summary">
+            <span><b>Etheria</b><small>Tiến trình được tự lưu</small></span>
+            <span><b>Esc</b><small>Tiếp tục / tạm dừng</small></span>
+          </div>
+          <div class="pause-actions">
+            <button id="btn-resume" type="button" class="primary-btn">Tiếp tục chơi</button>
+            <button id="btn-settings" type="button" class="secondary-btn">Cài đặt đồ họa</button>
+            <button id="btn-custom-settings" type="button" class="secondary-btn">Cài đặt điều khiển</button>
+            <button id="btn-mute" type="button" class="secondary-btn">Âm thanh: Bật</button>
+            <button id="btn-quit" type="button" class="danger-btn">Về menu</button>
+          </div>
+        </section>
+
+        <section id="screen-dead" class="overlay-card" hidden>
+          <h2>Bạn đã gục ngã</h2>
+          <p class="subtitle">Vật phẩm đã rơi tại bia mộ. Đi tới bia mộ và mở để lấy lại.</p>
+          <div class="actions"><button id="btn-respawn" type="button" class="primary-btn">Hồi sinh</button></div>
+        </section>
+
+        <section id="screen-map" class="overlay-card modal" hidden>
+          <div class="close-x"><button id="btn-map-close" type="button" class="icon-btn" data-icon="cross" aria-label="Đóng" title="Đóng"></button></div>
+          <h2>Bản đồ</h2>
+          <canvas id="bigmap" width="400" height="400"></canvas>
+        </section>
+
+        <section id="screen-inventory" class="overlay-card modal wide" data-tab="bag" hidden>
+          <div class="close-x"><button id="btn-inventory-close" type="button" class="icon-btn" data-icon="cross" aria-label="Đóng" title="Đóng"></button></div>
+          <nav class="tabs"><button type="button" data-tab="bag" data-icon="bag">Túi đồ</button><button type="button" data-tab="craft" data-icon="anvil">Chế tạo</button></nav>
+          <div id="inv-bag"></div>
+          <div id="inv-craft"></div>
+        </section>
+
+        <section id="screen-character" class="overlay-card modal wide" hidden>
+          <div class="close-x"><button id="btn-character-close" type="button" class="icon-btn" data-icon="cross" aria-label="Đóng" title="Đóng"></button></div>
+          <h2>Nhân vật</h2>
+          <div id="char-body"></div>
+        </section>
+
+        <section id="screen-multiplayer" class="overlay-card modal wide" hidden>
+          <div class="close-x"><button id="btn-multiplayer-close" type="button" class="icon-btn" data-icon="cross" aria-label="Đóng" title="Đóng"></button></div>
+          <p class="eyebrow">Server xác thực</p>
+          <h2>Multiplayer</h2>
+          <p id="multiplayer-status" class="subtitle">Chưa kết nối</p>
+          <div class="multiplayer-grid">
+            <div class="multiplayer-card">
+              <h3>Chat phòng</h3>
+              <div id="chat-messages" class="chat-messages"></div>
+              <form id="chat-form" class="inline-form">
+                <input id="chat-input" maxlength="500" placeholder="Nhập tin nhắn…" />
+                <button type="submit" class="primary-btn">Gửi</button>
+              </form>
+            </div>
+            <div class="multiplayer-card">
+              <h3>Party</h3>
+              <div id="party-members" class="member-list"></div>
+              <input id="party-name" placeholder="Tên party" />
+              <button type="button" class="secondary-btn" data-multi="party-create">Tạo party</button>
+              <input id="party-id" placeholder="Party ID" />
+              <input id="party-user" placeholder="User ID để mời" />
+              <div class="actions">
+                <button type="button" class="secondary-btn" data-multi="party-invite">Mời</button>
+                <button type="button" class="secondary-btn" data-multi="party-accept">Chấp nhận</button>
+                <button type="button" class="secondary-btn" data-multi="party-leave">Rời</button>
+                <button type="button" class="secondary-btn" data-multi="party-state">Tải member</button>
+              </div>
+            </div>
+            <div class="multiplayer-card">
+              <h3>Guild</h3>
+              <div id="guild-members" class="member-list"></div>
+              <input id="guild-name" placeholder="Tên guild" />
+              <button type="button" class="secondary-btn" data-multi="guild-create">Tạo guild</button>
+              <input id="guild-id" placeholder="Guild ID" />
+              <input id="guild-user" placeholder="User ID để mời" />
+              <div class="actions">
+                <button type="button" class="secondary-btn" data-multi="guild-invite">Mời</button>
+                <button type="button" class="secondary-btn" data-multi="guild-accept">Chấp nhận</button>
+                <button type="button" class="secondary-btn" data-multi="guild-leave">Rời</button>
+                <button type="button" class="secondary-btn" data-multi="guild-state">Tải member</button>
+              </div>
+            </div>
+            <div class="multiplayer-card">
+              <h3>Phòng</h3>
+              <div id="room-list" class="room-list"></div>
+              <input id="room-id" placeholder="Room ID" value="world" />
+              <div class="actions">
+                <button type="button" class="secondary-btn" data-multi="room-create">Tạo phòng</button>
+                <button type="button" class="secondary-btn" data-multi="refresh">Tải phòng/chat</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-settings" class="overlay-card modal" hidden>
+          <h2>Cài đặt đồ họa</h2>
+          <form id="settings-form">
+            <label>Chất lượng đồ họa
+              <select name="quality"><option value="low">Thấp</option><option value="medium">Vừa</option><option value="high">Cao</option><option value="ultra">Siêu cao</option><option value="custom">Tùy chỉnh</option></select>
+            </label>
+            <label>Tỷ lệ phân giải <input type="range" name="resolutionScale" min="0.5" max="1" step="0.05" /></label>
+            <label>Tầm nhìn <input type="range" name="viewDistance" min="80" max="360" step="10" /></label>
+            <label>Chất lượng bóng đổ
+              <select name="shadowQuality"><option value="off">Tắt</option><option value="low">Thấp</option><option value="medium">Vừa</option><option value="high">Cao</option></select>
+            </label>
+            <label>Chất lượng texture
+              <select name="textureQuality"><option value="low">Thấp</option><option value="medium">Vừa</option><option value="high">Cao</option></select>
+            </label>
+            <label>Khử răng cưa <input type="checkbox" name="antialias" /></label>
+            <label>Mật độ cỏ <input type="range" name="grassDensity" min="0.2" max="1" step="0.05" /></label>
+            <label>Xử lý hậu kỳ <input type="checkbox" name="postProcessing" /></label>
+            <label>Hiệu ứng phát sáng (bloom) <input type="checkbox" name="bloom" /></label>
+            <label>Hiện thông số runtime <input type="checkbox" name="showRuntimeStats" /></label>
+            <label>Giới hạn FPS <select name="fpsLimit"><option value="0">Không giới hạn</option><option value="30">30</option><option value="60">60</option></select></label>
+            <label>Góc nhìn (FOV) <input type="range" name="fov" min="45" max="85" step="1" /></label>
+            <label>Độ nhạy camera <input type="range" name="sensitivity" min="0.3" max="2.5" step="0.1" /></label>
+            <label>Đảo trục dọc <input type="checkbox" name="invertY" /></label>
+          </form>
+          <div class="actions"><button id="btn-settings-close" type="button" class="primary-btn">Đóng</button></div>
+        </section>
+
+        <section id="screen-custom-settings" class="overlay-card modal" hidden>
+          <p class="eyebrow">Bàn phím và thao tác</p>
+          <h2>Cài đặt điều khiển</h2>
+          <form id="custom-settings-form">
+            <div id="control-bindings"></div>
+          </form>
+          <div class="actions"><button id="btn-custom-settings-close" type="button" class="primary-btn">Lưu và đóng</button></div>
+        </section>
+
+        <div id="touch-controls" class="touch-controls">
+          <div id="move-zone" aria-hidden="true"></div>
+          <div id="stick" aria-label="Cần điều khiển"><div id="stick-knob"></div></div>
+          <div class="touch-buttons">
+            <button type="button" id="btn-interact" data-icon="hand" aria-label="Nhặt"></button>
+            <button type="button" id="btn-run" aria-pressed="false" data-icon="run" aria-label="Chạy"></button>
+            <button type="button" id="btn-jump" data-icon="jump" aria-label="Nhảy"></button>
+            <button type="button" id="btn-sit" aria-label="Ngồi"></button>
+            <button type="button" id="btn-attack" aria-label="Đánh"></button>
+          </div>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
