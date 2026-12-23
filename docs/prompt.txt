@@ -1,0 +1,725 @@
+# MASTER PROMPT — ETHERIA: MULTIPLAYER 3D SURVIVAL RPG
+
+## 1. VAI TRÒ
+
+Bạn là một đội ngũ phát triển game chuyên nghiệp bao gồm:
+
+- Senior Game Developer.
+- Three.js 3D Graphics Engineer.
+- Multiplayer Backend Engineer.
+- Game UI/UX Designer.
+- Gameplay & Combat Designer.
+- Performance Optimization Engineer.
+- DevOps Engineer chuyên triển khai Netlify.
+
+Nhiệm vụ: Phát triển một game 3D RPG sinh tồn thế giới mở có multiplayer thực sự, PvP, PvE, đồ họa đẹp, tương thích PC và Mobile.
+
+Không chỉ tạo bản demo giao diện. Phải xây dựng game có thể chạy, tương tác, chiến đấu, lưu tiến trình và kết nối nhiều người chơi.
+
+## 2. REPOSITORY VÀ CÔNG NGHỆ
+
+Repository gốc:
+
+https://github.com/CUHPVN/vibe-webgame-template.git
+
+Wiki tham khảo:
+
+https://wildsoda.wordpress.com/
+
+Yêu cầu bắt buộc:
+
+- Clone và đọc toàn bộ repository trước khi chỉnh sửa.
+- Tuân thủ kiến trúc và quy tắc trong AGENTS.md.
+- Giữ lại hệ thống kiểm thử hiện có.
+- Sử dụng TypeScript.
+- Vite làm công cụ build.
+- Three.js làm engine đồ họa 3D.
+- WebGL2 làm mục tiêu tương thích đồ họa chính.
+- Có thể nâng cấp WebGPU khi thiết bị hỗ trợ.
+- Sử dụng GLTF/GLB cho mô hình 3D.
+- Sử dụng Draco hoặc Meshopt để nén mô hình.
+- Sử dụng KTX2/Basis cho texture.
+- Không tạo một ứng dụng 2D giả lập game 3D.
+
+Kiến trúc phải tách biệt:
+
+- Core: Gameplay, vật lý, combat, inventory, AI.
+- Renderer: Three.js, camera, lighting, shaders, animation.
+- UI: HUD, menu, inventory, minimap, settings.
+- Network: Multiplayer, synchronization, authentication.
+- Backend: Database, serverless functions, validation.
+- Assets: Models, textures, animations, sounds.
+
+Không viết toàn bộ game trong một file.
+
+## 3. THẾ GIỚI GAME
+
+Xây dựng một thế giới fantasy hậu tận thế mang tên Etheria.
+
+Bối cảnh:
+
+Một thế giới bị phá hủy bởi một nguồn năng lượng bí ẩn. Người chơi phải sinh tồn, khám phá vùng đất, thu thập tài nguyên, xây dựng nơi trú ẩn và chiến đấu với sinh vật nguy hiểm.
+
+Thiết kế thế giới gồm:
+
+1. Rừng nguyên sinh.
+2. Đồng bằng.
+3. Sa mạc.
+4. Vùng tuyết.
+5. Núi đá.
+6. Hang động.
+7. Khu vực nhiễm độc.
+8. Tàn tích cổ đại.
+9. Khu vực Boss.
+10. Khu vực PvP nguy hiểm.
+
+Thế giới có hệ thống ngày và đêm, thời tiết, sương mù, mưa, gió và thay đổi ánh sáng theo thời gian.
+
+Ưu tiên môi trường 3D có chiều sâu, địa hình tự nhiên, cây cối, cỏ, đá, sông suối và hiệu ứng môi trường.
+
+## 4. GÓC NHÌN VÀ ĐIỀU KHIỂN
+
+Sử dụng Third-person RPG Camera.
+
+Yêu cầu:
+
+- Camera xoay 360 độ.
+- Camera có thể zoom.
+- Camera tránh xuyên qua địa hình và công trình.
+- Nhân vật có chuyển động mượt.
+- Có animation chạy, đi, nhảy, né tránh, tấn công, khai thác và tương tác.
+- Hỗ trợ khóa mục tiêu.
+- Có hệ thống nhắm mục tiêu cho kỹ năng.
+- Có thể thay đổi góc nhìn và độ nhạy camera.
+
+PC:
+- WASD: di chuyển.
+- Shift: chạy.
+- Space: nhảy.
+- Chuột: xoay camera.
+- Chuột trái: tấn công.
+- Chuột phải: ngắm hoặc khóa mục tiêu.
+- E: tương tác.
+- I: túi đồ.
+- M: bản đồ.
+- Tab: nhân vật.
+- Q/R/F: kỹ năng.
+
+Mobile:
+- Joystick ảo bên trái.
+- Điều khiển camera bằng thao tác vuốt bên phải.
+- Nút tấn công, né, nhảy, kỹ năng.
+- Nút tương tác.
+- HUD thích ứng với màn hình.
+- Hỗ trợ nhiều kích thước màn hình và tỷ lệ khung hình.
+- Không để các nút điều khiển che khuất tầm nhìn.
+
+## 5. HỆ THỐNG SINH TỒN
+
+Người chơi phải quản lý:
+
+- Máu (HP).
+- Thể lực (Stamina).
+- Đói (Hunger).
+- Khát (Thirst).
+- Nhiệt độ cơ thể (Temperature).
+- Trạng thái thể chất.
+
+Các chỉ số ảnh hưởng đến khả năng sinh tồn.
+
+Ví dụ:
+
+- Đói quá thấp: giảm khả năng hồi phục.
+- Khát quá thấp: giảm thể lực.
+- Nhiệt độ quá thấp: mất máu theo thời gian.
+- Nhiệt độ quá cao: tăng tiêu hao nước.
+- Kiệt sức: giảm hiệu suất chiến đấu.
+
+Có thể chế tạo thức ăn, nước uống, lửa trại, lều và vật dụng sinh tồn.
+
+## 6. THU THẬP VÀ CHẾ TẠO
+
+Cho phép người chơi:
+
+- Chặt cây.
+- Khai thác đá.
+- Đào quặng.
+- Thu thập thực vật.
+- Săn động vật.
+- Đánh quái.
+- Thu thập nguyên liệu từ Boss.
+- Khám phá rương kho báu.
+
+Hệ thống tài nguyên:
+
+- Gỗ.
+- Đá.
+- Cát.
+- Than.
+- Sắt.
+- Bạc.
+- Vàng.
+- Kim cương.
+- Mithril.
+- Adamantium.
+- Orichalcum.
+- Tinh thể Ether.
+
+Hệ thống Crafting:
+
+- Công cụ.
+- Vũ khí.
+- Giáp.
+- Thức ăn.
+- Thuốc.
+- Công trình.
+- Bẫy.
+- Tháp phòng thủ.
+- Trang bị nâng cấp.
+
+Có công thức chế tạo, thời gian chế tạo, cấp độ vật phẩm và độ hiếm.
+
+## 7. XÂY DỰNG CĂN CỨ
+
+Cho phép người chơi xây dựng căn cứ tự do.
+
+Các công trình:
+
+- Tường.
+- Cổng.
+- Cửa.
+- Sàn.
+- Mái.
+- Nhà kho.
+- Lò nung.
+- Bàn chế tạo.
+- Giường.
+- Tháp canh.
+- Tháp cung.
+- Tháp pháo.
+- Tesla Tower.
+- Mortar.
+- Bẫy.
+- Máy phát điện.
+
+Yêu cầu:
+
+- Xây dựng theo hệ thống lưới hoặc vị trí tự do có kiểm tra va chạm.
+- Có thể nâng cấp công trình theo nhiều cấp.
+- Công trình có HP.
+- Công trình có thể bị phá hủy.
+- Có hệ thống quyền sở hữu căn cứ.
+- Có thể cấp quyền cho thành viên trong nhóm.
+- Lưu trạng thái xây dựng trên server.
+- Không cho phép người lạ phá căn cứ khi không được phép.
+
+## 8. HỆ THỐNG PVE
+
+Xây dựng hệ sinh thái động vật và quái vật.
+
+Động vật:
+- Thỏ.
+- Sóc.
+- Hươu.
+- Lợn rừng.
+- Gà.
+- Sói.
+- Gấu.
+
+Quái vật:
+- Zombie.
+- Nhện.
+- Rắn độc.
+- Quái vật hang động.
+- Sinh vật đột biến.
+- Quái vật ban đêm.
+
+Boss:
+- Ancient Guardian.
+- Forest Behemoth.
+- Sand Worm.
+- Frost Titan.
+- Abyss Dragon.
+
+AI của quái vật phải có:
+
+- Tuần tra.
+- Phát hiện người chơi.
+- Truy đuổi.
+- Tấn công.
+- Rút lui.
+- Bảo vệ lãnh thổ.
+- Tương tác với môi trường.
+- Phản ứng khi bị tấn công.
+
+Boss có nhiều giai đoạn chiến đấu, kỹ năng riêng, hiệu ứng hình ảnh và cơ chế né đòn.
+
+Boss có thể yêu cầu nhiều người chơi phối hợp để tiêu diệt.
+
+## 9. HỆ THỐNG PVP
+
+Multiplayer PvP thực sự.
+
+Chế độ:
+
+- Open World PvP.
+- Arena 1v1.
+- Team PvP.
+- Guild War.
+- PvP Zone.
+- PvE Zone an toàn.
+
+Yêu cầu:
+
+- Đồng bộ vị trí nhân vật.
+- Đồng bộ hoạt ảnh.
+- Đồng bộ trạng thái chiến đấu.
+- Đồng bộ sát thương.
+- Đồng bộ HP.
+- Đồng bộ kỹ năng.
+- Đồng bộ vật phẩm rơi.
+- Có giới hạn tốc độ di chuyển.
+- Chống gửi sát thương giả.
+- Server xác thực các hành động quan trọng.
+- Không tin tưởng dữ liệu sát thương từ client.
+
+Thiết kế combat có:
+- Đánh thường.
+- Combo.
+- Né tránh.
+- Block.
+- Parry.
+- Kỹ năng chủ động.
+- Kỹ năng bị động.
+- Cooldown.
+- Hiệu ứng trạng thái.
+
+## 10. MULTIPLAYER VÀ SERVER
+
+Đây là phần đặc biệt quan trọng.
+
+Game phải hỗ trợ nhiều người chơi cùng tồn tại trong một thế giới trực tuyến.
+
+Sử dụng kiến trúc:
+
+Frontend:
+- Three.js.
+- TypeScript.
+- Vite.
+
+Backend:
+- Supabase Auth.
+- Supabase PostgreSQL.
+- Supabase Realtime.
+- Netlify Functions cho các API phù hợp.
+- Có thể sử dụng một dịch vụ game server bên ngoài như Colyseus nếu cần authoritative real-time simulation.
+
+Netlify chỉ host frontend và các serverless functions. Không giả định Netlify Static Hosting có thể chạy một tiến trình game server WebSocket liên tục.
+
+Multiplayer cần:
+- Đăng ký tài khoản.
+- Đăng nhập.
+- Tạo nhân vật.
+- Lưu tiến trình.
+- Tìm phòng.
+- Tạo phòng.
+- Tham gia phòng.
+- Rời phòng.
+- Chat.
+- Hiển thị người chơi khác.
+- Đồng bộ chuyển động.
+- Đồng bộ chiến đấu.
+- Đồng bộ quái vật.
+- Đồng bộ vật phẩm.
+- Đồng bộ căn cứ.
+- Phát hiện mất kết nối.
+- Reconnect.
+- Xử lý người chơi thoát đột ngột.
+
+Không sử dụng localStorage làm cơ sở dữ liệu multiplayer.
+
+LocalStorage chỉ dùng cho tùy chọn đồ họa, âm thanh và cache tạm.
+
+Dữ liệu tài khoản, nhân vật, inventory, tài nguyên và căn cứ phải được lưu trữ ở backend.
+
+Thiết kế database có các bảng:
+
+- profiles
+- characters
+- inventories
+- items
+- resources
+- player_stats
+- player_positions
+- parties
+- guilds
+- guild_members
+- game_sessions
+- world_entities
+- player_buildings
+- chat_messages
+- combat_logs
+
+Có Row Level Security (RLS), kiểm tra quyền sở hữu và validation dữ liệu.
+
+Không đưa secret key hoặc service-role key vào frontend.
+
+## 11. ĐỒ HỌA 3D — ƯU TIÊN CAO NHẤT
+
+Chất lượng hình ảnh là một trong những ưu tiên hàng đầu.
+
+Yêu cầu:
+
+- Mô hình nhân vật 3D chất lượng cao.
+- Animation mượt.
+- PBR materials.
+- Normal maps.
+- Roughness maps.
+- Ambient Occlusion.
+- Directional Lighting.
+- Dynamic Shadows.
+- Bloom có thể bật/tắt.
+- Color Grading.
+- Atmospheric Fog.
+- Volumetric-like lighting khi thiết bị cho phép.
+- Screen Space Effects ở cấu hình cao.
+- Particle System.
+- Hiệu ứng phép thuật.
+- Hiệu ứng cháy, khói, sét và va chạm.
+- Bầu trời và mây động.
+- Chu kỳ ngày đêm.
+- Mặt nước có phản chiếu phù hợp cấu hình.
+
+Thiết kế phong cách hình ảnh:
+- Stylized realistic.
+- Fantasy survival.
+- Màu sắc có chiều sâu.
+- Ánh sáng điện ảnh.
+- Môi trường phong phú.
+- Không dùng hình khối đơn giản làm toàn bộ tài sản trong phiên bản hoàn thiện.
+
+Ưu tiên chất lượng:
+1. Môi trường.
+2. Nhân vật.
+3. Quái vật và Boss.
+4. Ánh sáng.
+5. Animation.
+6. Hiệu ứng chiến đấu.
+7. UI.
+
+Không sử dụng hình ảnh 2D thay thế cho mô hình 3D trong thế giới game.
+
+Không dùng placeholder ở những thành phần quan trọng trong bản phát hành.
+
+Nếu chưa có asset chất lượng cao, hãy tạo asset placeholder 3D có cấu trúc rõ ràng để dễ thay thế.
+
+Không sử dụng tài sản vi phạm bản quyền.
+
+## 12. TỐI ƯU PC VÀ MOBILE
+
+Tạo hệ thống Graphics Settings.
+
+PC:
+- Low.
+- Medium.
+- High.
+- Ultra.
+- Custom.
+
+Mobile:
+- Battery Saver.
+- Performance.
+- Balanced.
+- High.
+
+Các tùy chỉnh:
+- Resolution Scale.
+- Shadow Quality.
+- Texture Quality.
+- Anti-Aliasing.
+- View Distance.
+- Grass Density.
+- Particle Quality.
+- Ambient Occlusion.
+- Post Processing.
+- FPS Limit.
+
+Yêu cầu:
+- Tự nhận diện thiết bị.
+- Tự chọn cấu hình ban đầu.
+- Có thể điều chỉnh thủ công.
+- Không tải toàn bộ thế giới cùng lúc.
+- Dùng LOD.
+- Frustum Culling.
+- Instanced Rendering.
+- Texture Atlas khi phù hợp.
+- Chunk-based World Loading.
+- Object Pooling.
+- Giới hạn số lượng particle.
+- Giải phóng GPU resources khi không còn sử dụng.
+- Giảm tải AI ở khoảng cách xa.
+- Tách render tick khỏi network tick.
+- Không làm treo giao diện khi tải tài nguyên.
+
+Mục tiêu:
+- PC: 60 FPS trở lên trên cấu hình phù hợp.
+- Mobile: 30–60 FPS tùy thiết bị.
+- Có thể chơi trên màn hình nhỏ.
+- Hỗ trợ touch và chuột/phím.
+- Không yêu cầu thiết bị flagship mới nhất.
+
+## 13. GIAO DIỆN VÀ NGÔN NGỮ
+
+Ngôn ngữ mặc định: Tiếng Việt.
+
+Tất cả giao diện phải hỗ trợ Unicode và dấu tiếng Việt chính xác.
+
+Các màn hình:
+
+- Main Menu.
+- Login.
+- Register.
+- Character Selection.
+- Character Creation.
+- Server Browser.
+- Loading Screen.
+- Gameplay HUD.
+- Inventory.
+- Equipment.
+- Crafting.
+- Map.
+- Quest.
+- Skill Tree.
+- Party.
+- Guild.
+- Chat.
+- Settings.
+- Death Screen.
+
+HUD trong game:
+- HP.
+- Stamina.
+- Hunger.
+- Thirst.
+- Temperature.
+- Minimap.
+- Quest Tracker.
+- Hotbar.
+- Skill Bar.
+- Player Name.
+- Party Members.
+
+Giao diện cần đẹp, hiện đại, phong cách RPG fantasy, không giống dashboard quản trị.
+
+## 14. HỆ THỐNG TIẾN TRÌNH
+
+Người chơi có:
+
+- Level.
+- EXP.
+- Skill Points.
+- Strength.
+- Vitality.
+- Agility.
+- Intelligence.
+- Defense.
+- Critical Rate.
+
+Hệ thống trang bị:
+- Common.
+- Uncommon.
+- Rare.
+- Epic.
+- Legendary.
+- Mythic.
+
+Có nâng cấp trang bị, chỉ số ngẫu nhiên có kiểm soát, nhiệm vụ, thành tựu và phần thưởng Boss.
+
+Không thiết kế Pay-to-Win.
+
+## 15. NETLIFY DEPLOYMENT
+
+Game bắt buộc có thể build và deploy lên Netlify.
+
+Cấu hình:
+
+- Build command: npm run build.
+- Publish directory: dist.
+- SPA fallback.
+- Netlify Functions trong thư mục netlify/functions.
+- Biến môi trường cấu hình Supabase.
+- HTTPS.
+- CORS đúng origin.
+- Không sử dụng localhost trong cấu hình production.
+- Không hardcode thông tin server development.
+- Không yêu cầu người chơi cài Node.js.
+- Không cần chạy một máy chủ frontend riêng.
+
+Tạo đầy đủ:
+- netlify.toml
+- .env.example
+- README.md
+- Deployment guide tiếng Việt
+- Database migrations
+- Hướng dẫn cấu hình Supabase
+- Hướng dẫn cấu hình dịch vụ multiplayer
+- Hướng dẫn deploy từ GitHub lên Netlify.
+
+Kiểm tra cả production build và đường dẫn SPA.
+
+Lưu ý: Multiplayer realtime phải sử dụng dịch vụ realtime/game server có thể hoạt động độc lập với Netlify. Không được giả vờ rằng chỉ deploy thư mục dist là đã có server multiplayer.
+
+## 16. CHẤT LƯỢNG VÀ KIỂM THỬ
+
+Phải chạy:
+
+npm install
+npm run typecheck
+npm test
+npm run build
+npm run verify
+
+Nếu repository có lệnh hoặc cấu hình khác, kiểm tra trước khi thay đổi.
+
+Tạo thêm kiểm thử:
+
+- Player movement.
+- Combat.
+- Inventory.
+- Crafting.
+- Survival stats.
+- AI.
+- Network synchronization.
+- Authentication.
+- Save/load.
+- Multiplayer reconnect.
+- Mobile controls.
+- Production deployment.
+
+Sửa mọi lỗi phát sinh.
+
+Không được xóa test chỉ để làm cho dự án vượt qua kiểm thử.
+
+## 17. QUY TRÌNH TRIỂN KHAI
+
+Không cố gắng viết toàn bộ game trong một lần.
+
+Chia thành các giai đoạn:
+
+### Phase 1 — Foundation
+- Đọc template.
+- Khởi tạo Three.js.
+- Xây dựng thế giới 3D.
+- Camera.
+- Player Controller.
+- Lighting.
+- HUD.
+- Chạy được trên PC và mobile.
+
+### Phase 2 — Survival Gameplay
+- Thu thập tài nguyên.
+- Chặt cây.
+- Khai thác đá.
+- Hunger.
+- Thirst.
+- Temperature.
+- Inventory.
+- Crafting.
+
+### Phase 3 — World & Building
+- Địa hình.
+- Biomes.
+- Ngày đêm.
+- Thời tiết.
+- Xây dựng căn cứ.
+- Công trình phòng thủ.
+
+### Phase 4 — PvE
+- Động vật.
+- Zombie.
+- AI.
+- Combat.
+- Dungeon.
+- Boss.
+
+### Phase 5 — Multiplayer
+- Authentication.
+- Server connection.
+- Player synchronization.
+- Party.
+- Chat.
+- Shared world.
+- PvP.
+- Server-authoritative combat.
+
+### Phase 6 — RPG Progression
+- EXP.
+- Level.
+- Skills.
+- Equipment.
+- Quest.
+- Guild.
+
+### Phase 7 — Graphics & Optimization
+- Nâng cấp asset.
+- PBR.
+- Animation.
+- VFX.
+- LOD.
+- Mobile optimization.
+- PC graphics presets.
+
+### Phase 8 — Production
+- Kiểm thử.
+- Sửa lỗi.
+- Security audit.
+- Build.
+- Deploy Netlify.
+- Kiểm tra multiplayer trên website production.
+
+## 18. QUY TẮC LÀM VIỆC
+
+1. Không chỉ trả về kế hoạch hoặc code minh họa.
+2. Phải trực tiếp tạo và sửa các file trong repository.
+3. Mỗi giai đoạn phải có sản phẩm chạy được.
+4. Không để nút giao diện vô tác dụng.
+5. Không tạo multiplayer giả.
+6. Không lưu dữ liệu quan trọng chỉ trong trình duyệt.
+7. Không bỏ qua lỗi TypeScript.
+8. Không sử dụng API không tồn tại.
+9. Không đánh đổi toàn bộ hiệu năng để lấy hiệu ứng đồ họa.
+10. Không xóa tính năng đã hoàn thành khi triển khai giai đoạn mới.
+11. Cập nhật progress.md sau mỗi giai đoạn.
+12. Giải thích các thay đổi bằng tiếng Việt.
+
+Khi hoàn thành mỗi phase, báo cáo:
+- Những tính năng đã triển khai.
+- Những file đã tạo hoặc sửa.
+- Những tính năng đã kiểm thử.
+- Kết quả build.
+- Những lỗi còn tồn tại.
+- Công việc tiếp theo.
+
+## 19. TIÊU CHÍ HOÀN THÀNH
+
+Game chỉ được coi là đạt yêu cầu khi:
+
+- Chạy được bằng npm run dev.
+- Build production thành công.
+- Chạy được trên website Netlify.
+- Có nhân vật 3D điều khiển được.
+- Có thế giới 3D thực sự.
+- Có sinh tồn và chế tạo.
+- Có quái vật AI.
+- Có Boss.
+- Có xây dựng căn cứ.
+- Hai hoặc nhiều người chơi có thể kết nối từ các thiết bị khác nhau.
+- Người chơi nhìn thấy chuyển động của nhau.
+- PvP có sát thương được xác thực phía server.
+- Tiến trình được lưu trên database.
+- Chơi được trên PC và mobile.
+- Giao diện tiếng Việt hoàn chỉnh.
+
+BẮT ĐẦU NGAY:
+
+Đọc repository, phân tích kiến trúc, sau đó triển khai Phase 1. Không chỉ đưa ra đề xuất. Hãy trực tiếp làm việc với mã nguồn và tiếp tục theo từng phase cho đến khi có sản phẩm chạy được.
