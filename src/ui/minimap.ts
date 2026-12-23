@@ -1,4 +1,4 @@
-import { biomeAt, heightAt, slopeAt, WORLD_HALF, type Biome } from '../core/terrain';
+import { biomeAt, DESERT_POINT, heightAt, POISON_POINT, slopeAt, WORLD_HALF, type Biome } from '../core/terrain';
 import type { GameSnapshot } from '../core/types';
 import { RARE_ZONES } from '../core/zones';
 
@@ -61,6 +61,27 @@ export class Minimap {
     }
     ctx.fillStyle = '#ff9a3c';
     for (const b of s.structures) ctx.fillRect(b.x * scale - 3, b.z * scale - 3, 6, 6);
+    for (const other of s.remotePlayers) {
+      ctx.fillStyle = '#ff5d5d';
+      ctx.beginPath();
+      ctx.arc(other.x * scale, other.z * scale, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const goal = { visit_desert: DESERT_POINT, open_chest: s.chests[0], defeat_boss: POISON_POINT }[s.questTracker.activeId ?? 'none' as 'visit_desert'];
+    if (goal) {
+      // The current quest, pinned to the edge of the small map while it is out of view.
+      const half = target.width / 2 / scale - 6 / scale;
+      const gx = full ? goal.x : Math.max(cx - half, Math.min(cx + half, goal.x));
+      const gz = full ? goal.z : Math.max(cz - half, Math.min(cz + half, goal.z));
+      ctx.save();
+      ctx.translate(gx * scale, gz * scale);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#6fe3ff';
+      ctx.strokeStyle = '#04202a';
+      ctx.fillRect(-4, -4, 8, 8);
+      ctx.strokeRect(-4, -4, 8, 8);
+      ctx.restore();
+    }
     ctx.translate(s.player.x * scale, s.player.z * scale);
     ctx.rotate(Math.PI - s.player.facing);
     ctx.fillStyle = '#fff';

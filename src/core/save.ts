@@ -13,6 +13,7 @@ export interface SaveData {
   version: typeof SAVE_VERSION;
   seed: number;
   timeOfDay: number;
+  day: number;
   player: { x: number; z: number; facing: number; hp: number; stamina: number };
   survival: SurvivalState;
   mana: number;
@@ -152,6 +153,7 @@ export function parseSave(input: unknown): SaveData | null {
     version: SAVE_VERSION,
     seed: int(raw.seed, 1337, 1, 2 ** 31),
     timeOfDay: num(raw.timeOfDay, 9, 0, 24),
+    day: int(raw.day, 0, 0, 1e6),
     player: {
       x: num(player.x, 0, -edge, edge), z: num(player.z, 0, -edge, edge),
       facing: num(player.facing, 0, -10, 10), hp: num(player.hp, 100, 0, 1e5), stamina: num(player.stamina, 100, 0, 1e5),

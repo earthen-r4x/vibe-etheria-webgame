@@ -106,8 +106,6 @@ RPG sinh tồn 3D góc nhìn thứ ba. Engine: Three.js (WebGL2). Đích: Netlif
 - **Movement**: server clamp biên 1200×1200, tốc độ tối đa 7.5 m/s, chặn NaN/Infinity.
 - **Combat**: server tính damage, cooldown, distance, target/room, HP; `request_id` chống duplicate.
 - **Chat**: `chat_send`/`chat_state`, 500 ký tự, rate limit 1 message/s.
-- **Party**: `party_create`, `party_invite`, `party_accept`, `party_leave`, `party_state`.
-- **Guild**: `guild_create`, `guild_invite`, `guild_accept`, `guild_leave`, `guild_state`.
 - **World state**: `entity_state`, `entity_upsert`, `building_upsert` server-authoritative.
 - **Reconnect**: `join` upsert lại player; server trả `session_id`, `revision`.
 - **Security**: RLS, service_role chỉ trong Edge Function, không trả secret/stack trace.
@@ -154,3 +152,9 @@ RPG sinh tồn 3D góc nhìn thứ ba. Engine: Three.js (WebGL2). Đích: Netlif
 - **Quest tracker**: 3 nhiệm vụ core (đến sa mạc, mở rương, đánh bại boss) được theo dõi trong snapshot và lưu tiến trình.
 - **Phạm vi**: chỉ gameplay core, không thêm multiplayer/server-authoritative; renderer/HUD chỉ hiển thị dữ liệu đã có nếu không cần thay đổi kiến trúc.
 - **Nghiệm thu**: test unit xác nhận weather determinism, biome, poison, boss phase, chest/trap và quest progression; `npm run verify` mã thoát 0.
+
+
+## Slice 12 — Thanh chat và đồng bộ máu
+- **Chat**: thanh chat trên màn hình chơi, mở bằng Enter hoặc chạm; khi gõ không điều khiển nhân vật. Bỏ tổ đội và bang hội.
+- **Máu**: client giữ máu/thể lực; chỉ áp phần máu máy chủ trừ do PvP.
+- **Âm mưa**: chỉ phát khi trời đang mưa (thay cho quy tắc phát liên tục ở Slice 9).

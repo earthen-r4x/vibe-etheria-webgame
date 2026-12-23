@@ -65,7 +65,14 @@ export class CloudSync {
   /** The library is only downloaded once this is first needed. */
   private connect(): Promise<SupabaseClient> {
     this.client ??= import('@supabase/supabase-js').then(({ createClient }) =>
-      createClient(this.config.url, this.config.key, { auth: { storage: this.storage } }));
+      createClient(this.config.url, this.config.key, { auth: { storage: this.storage } }))
+      .then((client) => {
+        // Access tokens expire after an hour; the game server needs the new one.
+        client.auth.onAuthStateChange((event, session) => {
+          if (event === 'TOKEN_REFRESHED' && session) this.onAuthChange(session.access_token);
+        });
+        return client;
+      });
     return this.client;
   }
 

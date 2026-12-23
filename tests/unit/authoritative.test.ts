@@ -44,7 +44,7 @@ describe('AuthoritativeClient', () => {
     });
   });
 
-  it('supports chat, party, guild and room actions through the same token', async () => {
+  it('supports chat and room actions through the same token', async () => {
       vi.stubGlobal('window', {
         setInterval: vi.fn(() => 1),
         clearInterval: vi.fn(),
@@ -60,11 +60,9 @@ describe('AuthoritativeClient', () => {
       client.setToken('access-token');
       await new Promise((resolve) => setTimeout(resolve, 0));
       await client.chatSend('Xin chào');
-      await client.partyCreate('Party A');
-      await client.guildCreate('Guild A');
       await client.roomCreate('arena');
       const bodies = fetchMock.mock.calls.map((call) => JSON.parse(String((call[1] as RequestInit).body)));
-      expect(bodies.map((body) => body.action)).toEqual(['join', 'chat_send', 'party_create', 'guild_create', 'room_create']);
+      expect(bodies.map((body) => body.action)).toEqual(['join', 'chat_send', 'room_create']);
       expect(bodies[1]).toMatchObject({ room_id: 'world', message: 'Xin chào' });
   });
 });

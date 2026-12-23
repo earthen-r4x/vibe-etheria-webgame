@@ -95,7 +95,7 @@ h1 { font-size: 2.6rem; }
 .stats { margin: 6px 0; font-size: 0.82rem; color: var(--muted); }
 .detail { min-height: 64px; max-width: 280px; text-align: left; font-size: 0.82rem; padding: 9px 11px; border-radius: 10px; background: #0d0c0b88; border: 1px solid #ffffff18; }
 .detail p { margin: 6px 0; }
-.multiplayer-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; text-align: left; }
+.multiplayer-grid { display: grid; gap: 12px; text-align: left; }
 .multiplayer-card { display: grid; gap: 8px; padding: 12px; border: 1px solid #ffffff18; border-radius: 12px; background: #0d0c0b88; }
 .multiplayer-card h3 { margin: 0; color: var(--gold); }
 .multiplayer-card input { width: 100%; padding: 7px 9px; color: var(--text); background: #0006; border: 1px solid var(--edge); border-radius: 8px; }
@@ -136,7 +136,6 @@ small { color: var(--muted); }
   .overlay-card.wide { padding: 8px 10px; max-height: 98dvh; }
 }
 @media (max-width: 600px) { .columns { grid-template-columns: 1fr; } }
-@media (max-width: 700px) { .multiplayer-grid { grid-template-columns: 1fr; } }
 @media (max-width: 520px) {
   .pause-card { padding: 18px; }
   .pause-summary, .pause-actions { grid-template-columns: 1fr; }
@@ -223,3 +222,29 @@ svg.ui { width: 1.25em; height: 1.25em; flex: none; vertical-align: -0.28em; }
 }
 /* Narrow landscape phones: keep the hotbar clear of the action buttons. */
 @media (orientation: landscape) and (max-width: 720px) { #app[data-touch-active='true'] .bottom { right: 230px; } }
+
+/* Current quest under the clock. */
+#hud-quest { margin: 4px 0 0; padding: 4px 8px; max-width: 160px; font-size: 0.72rem; text-align: right; }
+@media (max-height: 500px), (max-width: 600px) { #hud-quest { max-width: 110px; } }
+
+/* Chat bar. */
+#chat { position: absolute; left: max(14px, env(safe-area-inset-left)); top: 232px; width: min(290px, 60vw); font-size: 0.8rem; }
+#chat[hidden], #chat-form[hidden], #chat-open[hidden] { display: none; }
+#chat-open { width: 100%; padding: 7px 12px; text-align: left; border-radius: 999px; color: var(--text); opacity: 0.85; }
+#chat-open:disabled { cursor: default; opacity: 0.6; }
+#chat-form { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
+#chat-input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--edge); background: #101010ee; color: var(--text); font: inherit; user-select: text; }
+#chat-error { flex-basis: 100%; margin: 0; color: #ff9b8a; }
+#chat-error:empty { display: none; }
+#chat-log { margin: 4px 0 0; padding: 0 4px; list-style: none; text-shadow: 0 1px 4px #000; overflow-wrap: anywhere; }
+#chat-log b { color: var(--gold); }
+#app:has(#chat:not([hidden])) #toasts { top: 62%; }
+@media (orientation: portrait) and (max-width: 600px) { #chat { top: 200px; } }
+@media (max-height: 500px) {
+  #chat { top: 192px; width: min(220px, 40vw); }
+  #chat-open { padding: 5px 10px; }
+  #chat-log li:nth-last-child(n+3) { display: none; }
+  /* Typing happens at the top, clear of the on-screen keyboard. */
+  #chat.open { top: 8px; left: 50%; transform: translateX(-50%); width: min(420px, 70vw); z-index: 5; padding: 6px; border-radius: 10px; background: #000c; }
+  #app:has(#chat:not([hidden])) #toasts { top: 8px; }
+}

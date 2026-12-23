@@ -1,4 +1,4 @@
-import { Bag, type Equipment, type Slot } from './bag';
+import { Bag, type Slot } from './bag';
 import {
   createStructure, DISMANTLE_HITS, facingStructure, itemForStructure, MAX_STRUCTURES, snapPlacement,
   solidsOf, STRUCTURE_HP, TOWER_COOLDOWN, TOWER_DAMAGE, TOWER_RANGE,
@@ -68,6 +68,10 @@ export class GameSimulation {
   private nextDropId = 1;
   private pendingHit = false;
   private hurtTimer = 0;
+  /** Whole days survived; weather differs from one day to the next. */
+  private day = 0;
+  /** Last health the game server reported; only its drops are applied. */
+  private serverHp: number | null = null;
   private zoneId: string | null = null;
   private rng!: SeededRng;
   private readonly wildlife: boolean;
@@ -83,6 +87,8 @@ export class GameSimulation {
   private init(): void {
     this.tick = 0;
     this.timeOfDay = START_HOUR;
+    this.day = 0;
+    this.serverHp = null;
     this.props = new PropField(this.seed);
     this.creatures = new CreatureSystem(this.seed, this.props, this.wildlife);
     this.rng = new SeededRng(this.seed ^ 0xc417);
@@ -162,6 +168,7 @@ export class GameSimulation {
       version: SAVE_VERSION,
       seed: this.seed,
       timeOfDay: this.timeOfDay,
+      day: this.day,
       // Dying costs the position, never the belongings.
       player: { x: dead ? 0 : p.x, z: dead ? 0 : p.z, facing: p.facing, hp: dead ? p.maxHp : p.hp, stamina: p.stamina },
       survival: dead ? createSurvival() : { ...this.survival },
@@ -198,6 +205,8 @@ export class GameSimulation {
     this.applyStats();
     this.selected = data.selected;
     this.timeOfDay = data.timeOfDay;
+    this.day = data.day;
+    this.weather = weatherAt(this.seed, this.day * 24 + this.timeOfDay);
     this.survival = { ...data.survival };
     this.grave = data.grave ? {
       x: data.grave.x, y: heightAt(data.grave.x, data.grave.z, this.seed), z: data.grave.z,
@@ -205,8 +214,10 @@ export class GameSimulation {
       equipment: { ...data.grave.equipment },
     } : null;
     this.droppedItems = data.droppedItems.map((d) => ({ ...d }));
-    this.chests = data.chests.map((c) => ({ ...c }));
-    this.traps = data.traps.map((t) => ({ ...t }));
+    this.nextDropId = 1 + Math.max(0, ...this.droppedItems.map((d) => d.id));
+    // Where chests and traps stand belongs to the world; a save only remembers what was used.
+    for (const c of this.chests) c.opened = data.chests.some((saved) => saved.id === c.id && saved.opened);
+    for (const t of this.traps) t.armed = !data.traps.some((saved) => saved.id === t.id && !saved.armed);
     this.questTracker = structuredClone(data.questTracker);
     const stats = derived(this.progression);
     this.mana = Math.min(data.mana, stats.maxMana);
@@ -248,15 +259,56 @@ export class GameSimulation {
   private lose(amount: number): void {
     this.player.hp = Math.max(0, this.player.hp - amount);
     if (this.player.hp === 0) {
-      this.grave = {
-        x: this.player.x, y: this.player.y, z: this.player.z,
-        slots: this.bag.slots.map((s) => (s ? { ...s } : null)),
-        equipment: { ...this.bag.equipment },
-      };
-      this.bag.clear();
+      this.buryBelongings();
       this.setPhase('dead');
       this.bus.emit('sfx:play', 'gameover');
     }
+  }
+
+  /** Only the newest grave stays; anything left in an older one spills onto the ground. */
+  private buryBelongings(): void {
+    const carried = this.bag.slots.some(Boolean) || Object.values(this.bag.equipment).some(Boolean);
+    if (!carried) return;
+    if (this.grave) {
+      const { x, y, z } = this.grave;
+      for (const s of this.grave.slots) if (s) this.spill(s.id, s.n, x, y, z);
+      for (const id of Object.values(this.grave.equipment)) if (id) this.spill(id, 1, x, y, z);
+    }
+    this.grave = {
+      x: this.player.x, y: this.player.y, z: this.player.z,
+      slots: this.bag.slots.map((s) => (s ? { ...s } : null)),
+      equipment: { ...this.bag.equipment },
+    };
+    this.bag.clear();
+  }
+
+  private spill(item: ItemId, count: number, x: number, y: number, z: number): void {
+    this.droppedItems.push({ id: this.nextDropId++, item, count, x, y, z });
+  }
+
+  /** Takes the buried belongings back without losing anything gathered since. */
+  private openGrave(): void {
+    const grave = this.grave;
+    if (!grave) return;
+    const carried = this.bag.slots.filter((s): s is NonNullable<Slot> => !!s);
+    const worn = this.bag.equipment;
+    this.bag.slots = grave.slots.map((s): Slot => (s ? { ...s } : null));
+    this.bag.equipment = { ...grave.equipment };
+    const extra: [ItemId, number][] = carried.map((s) => [s.id, s.n]);
+    for (const slot of Object.keys(worn) as EquipSlot[]) {
+      const id = worn[slot];
+      if (!id) continue;
+      // A backpack changes how many slots exist, so it is never swapped in here.
+      if (slot !== 'back' && !this.bag.equipment[slot]) this.bag.equipment[slot] = id;
+      else extra.push([id, 1]);
+    }
+    const p = this.player;
+    for (const [id, n] of extra) {
+      const lost = this.bag.add(id, n);
+      if (lost > 0) this.spill(id, lost, p.x, p.y, p.z);
+    }
+    this.grave = null;
+    this.bus.emit('notice', { type: 'text', text: 'Đã lấy lại vật phẩm tại bia mộ' });
   }
 
   private inCombat(): boolean {
@@ -275,8 +327,10 @@ export class GameSimulation {
     if (this.phase !== 'playing') return;
 
     this.tick += 1;
+    const before = this.timeOfDay;
     this.timeOfDay = advanceTimeOfDay(this.timeOfDay, dt);
-    this.weather = weatherAt(this.seed, this.timeOfDay);
+    if (this.timeOfDay < before) this.day += 1;
+    this.weather = weatherAt(this.seed, this.day * 24 + this.timeOfDay);
     this.previous = { x: this.player.x, y: this.player.y, z: this.player.z };
     updateCamera(this.camera, input);
     if (input.select !== null) this.selected = input.select;
@@ -405,10 +459,14 @@ export class GameSimulation {
 
   setAuthoritativeState(players: RemotePlayer[], localId: string | null): void {
     this.remotePlayers = players.filter((p) => p.id !== localId);
+    // PvE, food and rest are simulated here; the server only ever takes health away (PvP).
     const local = players.find((p) => p.id === localId);
-    if (local) {
-      this.player.hp = Math.min(this.player.maxHp, Math.max(0, local.hp));
-      this.player.stamina = Math.min(this.player.maxStamina, Math.max(0, local.stamina));
+    if (local && this.phase !== 'paused') {
+      if (this.serverHp !== null && local.hp < this.serverHp) {
+        // Being brought down in PvP is final, even if food or rest had healed more here.
+        this.damage(local.hp <= 0 ? this.player.maxHp : this.serverHp - local.hp);
+      }
+      this.serverHp = local.hp;
     }
     this.emit();
   }
@@ -725,11 +783,7 @@ export class GameSimulation {
         this.bus.emit('notice', { type: 'need', reason: 'full' });
       } else this.droppedItems = this.droppedItems.filter((d) => d !== drop);
     } else if (prompt.type === 'grave') {
-      if (!this.grave) return;
-      this.bag.slots = this.grave.slots.map((s): Slot => (s ? { ...s } : null));
-      this.bag.equipment = { ...this.grave.equipment } as Equipment;
-      this.grave = null;
-      this.bus.emit('notice', { type: 'text', text: 'Đã lấy lại toàn bộ vật phẩm tại bia mộ' });
+      this.openGrave();
     } else if (prompt.type === 'chest') {
       const chest = this.chests.find((c) => !c.opened && Math.hypot(c.x - p.x, c.z - p.z) < 2.2);
       if (!chest || !this.gain(chest.item, chest.count)) return;
@@ -769,6 +823,7 @@ export class GameSimulation {
     } else if (this.inCombat()) {
       this.bus.emit('notice', { type: 'text', text: 'Không thể ngủ khi đang bị tấn công' });
     } else {
+      if (this.timeOfDay >= 18) this.day += 1;
       this.timeOfDay = 6.5;
       this.survival.hunger = Math.max(0, this.survival.hunger - 15);
       this.survival.thirst = Math.max(0, this.survival.thirst - 20);

@@ -43,6 +43,7 @@ void main() {
 const NIGHT = { top: new THREE.Color(0x050a1c), horizon: new THREE.Color(0x17233f) };
 const DAY = { top: new THREE.Color(0x3b76c4), horizon: new THREE.Color(0xb5d3e8) };
 const DUSK = new THREE.Color(0xe8915a);
+const OVERCAST = new THREE.Color(0x6d7885);
 
 /** Sky dome, sun/moon light, ambient and fog, all driven by the hour. */
 export class Sky {
@@ -85,12 +86,16 @@ export class Sky {
     scene.fog = this.fog;
   }
 
-  update(hour: number, focus: THREE.Vector3, viewDistance: number, time: number): void {
+  update(hour: number, focus: THREE.Vector3, viewDistance: number, time: number, rain = 0): void {
     const dir = sunDirection(hour);
     const day = smoothstep(-0.12, 0.25, dir.y);
     const dusk = Math.max(0, 1 - Math.abs(dir.y) * 3.5);
     this.uniforms.uTop.value.lerpColors(NIGHT.top, DAY.top, day);
     this.uniforms.uHorizon.value.lerpColors(NIGHT.horizon, DAY.horizon, day).lerp(DUSK, dusk * 0.7);
+    // Rain greys the sky and dims the sun; nights stay dark.
+    const grey = OVERCAST.clone().multiplyScalar(0.25 + day * 0.75);
+    this.uniforms.uTop.value.lerp(grey, rain * 0.8);
+    this.uniforms.uHorizon.value.lerp(grey, rain * 0.7);
     this.uniforms.uSun.value.set(dir.x, dir.y, dir.z);
     this.uniforms.uDay.value = day;
     this.uniforms.uTime.value = time;
@@ -102,12 +107,12 @@ export class Sky {
     this.sun.position.set(focus.x + dir.x * sign * 60, focus.y + Math.max(0.15, dir.y * sign) * 60, focus.z + dir.z * sign * 60);
     this.sun.target.position.copy(focus);
     this.sun.color.setHex(0x8fa6e0).lerp(new THREE.Color(0xfff0d8), day).lerp(DUSK, dusk * 0.5);
-    this.sun.intensity = 0.55 + day * 2.4;
+    this.sun.intensity = (0.55 + day * 2.4) * (1 - rain * 0.55);
     this.hemi.intensity = 0.45 + day * 0.85;
     this.dome.position.copy(focus);
     this.sunDisc.position.copy(focus).addScaledVector(dir, 700);
     this.moonDisc.position.copy(focus).addScaledVector(dir, -700);
-    this.sunDisc.visible = day > 0.08;
-    this.moonDisc.visible = day < 0.92;
+    this.sunDisc.visible = day > 0.08 && rain === 0;
+    this.moonDisc.visible = day < 0.92 && rain === 0;
   }
 }

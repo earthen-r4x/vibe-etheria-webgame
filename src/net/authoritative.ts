@@ -1,7 +1,7 @@
 import type { EventBus } from '../core/eventBus';
 import type { GameSimulation } from '../core/simulation';
 import type {
-  GameEvents, MultiplayerMessage, MultiplayerMember, MultiplayerRoom, MultiplayerSnapshot, RemotePlayer,
+  GameEvents, MultiplayerMessage, MultiplayerRoom, MultiplayerSnapshot, RemotePlayer,
 } from '../core/types';
 
 export interface AuthoritativeConfig {
@@ -29,6 +29,12 @@ export type ServerResponse = {
   error?: { code?: string; message?: string };
 };
 
+/** Weapons the server has damage values for; it rejects any other id. */
+const SERVER_WEAPONS: Record<string, string> = {
+  wood_spear: 'wood_spear', iron_spear: 'wood_spear', iron_sword: 'iron_sword',
+  mithril_sword: 'mithril_sword', orichalcum_blade: 'orichalcum_blade',
+};
+
 const number = (value: unknown, fallback: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 
@@ -45,7 +51,7 @@ export class AuthoritativeClient {
   private requestCount = 0;
   private roomId = 'world';
   private readonly snapshot: MultiplayerSnapshot = {
-    connected: false, players: [], chat: [], party: [], guild: [], rooms: [],
+    connected: false, players: [], chat: [], rooms: [],
   };
 
   constructor(
@@ -119,6 +125,7 @@ export class AuthoritativeClient {
       void this.request('move', this.token, { room_id: this.roomId, x: p.x, z: p.z, facing: p.facing });
     }
     if (now % 1000 < 250) await this.state();
+    if (now % 2000 < 250) await this.chatState();
   }
 
   async state(): Promise<void> {
@@ -136,12 +143,19 @@ export class AuthoritativeClient {
     this.snapshot.players = players;
     this.simulation.setAuthoritativeState(players, this.localId);
     this.emit();
+    // The server keeps the fallen at 0 health for good; after respawning, join afresh.
+    const me = players.find((p) => p.id === this.localId);
+    if (me && me.hp <= 0 && this.simulation.getSnapshot().phase === 'playing') {
+      await this.request('leave', this.token, { room_id: this.roomId });
+      await this.join(this.token, this.roomId);
+    }
   }
 
   private async attack(targetId: string, weapon: string): Promise<void> {
     if (!this.token) return;
     await this.request('attack', this.token, {
-      room_id: this.roomId, target_id: targetId, weapon, request_id: crypto.randomUUID(),
+      room_id: this.roomId, target_id: targetId, weapon: SERVER_WEAPONS[weapon] ?? 'bare_hands',
+      request_id: crypto.randomUUID(),
     });
     await this.state();
   }
@@ -177,49 +191,12 @@ export class AuthoritativeClient {
   async chatState(): Promise<ServerResponse> {
     const response = await this.call('chat_state', { room_id: this.roomId });
     const data = response.data as { messages?: MultiplayerMessage[] } | undefined;
-    this.snapshot.chat = data?.messages ?? [];
-    this.emit();
+    // The server sends newest first; a failed poll keeps what is already shown.
+    if (data?.messages) {
+      this.snapshot.chat = [...data.messages].reverse();
+      this.emit();
+    }
     return response;
-  }
-
-  partyCreate(name: string): Promise<ServerResponse> {
-    return this.call('party_create', { room_id: this.roomId, name });
-  }
-
-  partyInvite(partyId: string, userId: string): Promise<ServerResponse> {
-    return this.call('party_invite', { party_id: partyId, user_id: userId });
-  }
-
-  partyAccept(partyId: string): Promise<ServerResponse> {
-    return this.call('party_accept', { party_id: partyId });
-  }
-
-  partyLeave(partyId: string): Promise<ServerResponse> {
-    return this.call('party_leave', { party_id: partyId });
-  }
-
-  partyState(partyId: string): Promise<ServerResponse> {
-    return this.partyRead(partyId);
-  }
-
-  guildCreate(name: string): Promise<ServerResponse> {
-    return this.call('guild_create', { name });
-  }
-
-  guildInvite(guildId: string, userId: string): Promise<ServerResponse> {
-    return this.call('guild_invite', { guild_id: guildId, user_id: userId });
-  }
-
-  guildAccept(guildId: string): Promise<ServerResponse> {
-    return this.call('guild_accept', { guild_id: guildId });
-  }
-
-  guildLeave(guildId: string): Promise<ServerResponse> {
-    return this.call('guild_leave', { guild_id: guildId });
-  }
-
-  guildState(guildId: string): Promise<ServerResponse> {
-    return this.guildRead(guildId);
   }
 
   roomCreate(roomId: string): Promise<ServerResponse> {
@@ -270,22 +247,6 @@ export class AuthoritativeClient {
     return this.call('stats_state');
   }
 
-  private async partyRead(partyId: string): Promise<ServerResponse> {
-    const response = await this.call('party_state', { party_id: partyId });
-    const data = response.data as { members?: MultiplayerMember[] } | undefined;
-    this.snapshot.party = data?.members ?? [];
-    this.emit();
-    return response;
-  }
-
-  private async guildRead(guildId: string): Promise<ServerResponse> {
-    const response = await this.call('guild_state', { guild_id: guildId });
-    const data = response.data as { members?: MultiplayerMember[] } | undefined;
-    this.snapshot.guild = data?.members ?? [];
-    this.emit();
-    return response;
-  }
-
   private async roomRead(): Promise<ServerResponse> {
     const response = await this.call('room_state');
     const data = response.data as { rooms?: MultiplayerRoom[] } | undefined;
@@ -299,8 +260,6 @@ export class AuthoritativeClient {
       connected: this.snapshot.connected,
       players: this.snapshot.players.map((p) => ({ ...p })),
       chat: this.snapshot.chat.map((m) => ({ ...m })),
-      party: this.snapshot.party.map((m) => ({ ...m })),
-      guild: this.snapshot.guild.map((m) => ({ ...m })),
       rooms: this.snapshot.rooms.map((r) => ({ ...r })),
     });
   }
