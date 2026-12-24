@@ -1,5 +1,5 @@
  
-# Etheria V6
+# Etheria V8
 
 **Etheria** là dự án game RPG 3D sinh tồn, định hướng thế giới mở, PvE, PvP và Multiplayer. Được phát triển hoàn toàn bởi AI.
 
