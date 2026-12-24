@@ -141,7 +141,17 @@ export class AuthoritativeClient {
 
   async joinRoom(roomId: string): Promise<void> {
     if (!this.token || !roomId.trim()) return;
-    this.roomId = roomId.trim().slice(0, 64);
+    const next = roomId.trim().slice(0, 64);
+    if (next !== this.roomId) {
+      // Nothing from the old room carries over.
+      this.roomId = next;
+      this.closeLink();
+      this.snapshot.players = [];
+      this.snapshot.chat = [];
+      this.chatEnds.clear();
+      this.simulation.setAuthoritativeState([], null);
+      this.emit();
+    }
     await this.join(this.token, this.roomId);
   }
 
@@ -360,6 +370,19 @@ export class AuthoritativeClient {
     return response;
   }
 
+  /** Make the room if nobody has yet, then go there. The server would happily list it twice. */
+  async openRoom(roomId: string): Promise<ServerResponse> {
+    const name = roomId.trim().slice(0, 64);
+    if (!name) return { ok: false, error: { message: 'Hãy nhập tên phòng' } };
+    await this.roomState();
+    if (name !== 'world' && !this.snapshot.rooms.some((r) => r.room_id === name)) {
+      const made = await this.roomCreate(name);
+      if (made.ok === false) return made;
+    }
+    await this.joinRoom(name);
+    return this.roomState();
+  }
+
   roomCreate(roomId: string): Promise<ServerResponse> {
     return this.call('room_create', { room_id: roomId });
   }
@@ -422,6 +445,7 @@ export class AuthoritativeClient {
       players: this.snapshot.players.map((p) => ({ ...p })),
       chat: this.snapshot.chat.map((m) => ({ ...m })),
       rooms: this.snapshot.rooms.map((r) => ({ ...r })),
+      roomId: this.roomId,
       ...(this.snapshot.error ? { error: this.snapshot.error } : {}),
     });
   }

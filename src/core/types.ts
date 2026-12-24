@@ -174,6 +174,8 @@ export interface MultiplayerSnapshot {
   players: RemotePlayer[];
   chat: MultiplayerMessage[];
   rooms: MultiplayerRoom[];
+  /** The room we are in, or will be in once connected. */
+  roomId?: string;
   /** Why the game server could not be joined. */
   error?: string;
 }
