@@ -337,4 +337,4 @@ curl
 
 ---
 
-**Etheria V6 — Build your world. Survive your fate.** 
+**Etheria V6 — Build your world. Survive your fate** 
