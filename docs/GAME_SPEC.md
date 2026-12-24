@@ -160,3 +160,7 @@ RPG sinh tồn 3D góc nhìn thứ ba. Engine: Three.js (WebGL2). Đích: Netlif
 - **Chat**: thanh chat trên màn hình chơi, mở bằng Enter hoặc chạm; khi gõ không điều khiển nhân vật. Bỏ tổ đội và bang hội.
 - **Máu**: client giữ máu/thể lực; chỉ áp phần máu máy chủ trừ do PvP.
 - **Âm mưa**: chỉ phát khi trời đang mưa (thay cho quy tắc phát liên tục ở Slice 9).
+
+## Tỉ lệ giao diện
+
+- `uiScale` 0.7–1.4 (mặc định 1), áp dụng bằng CSS `zoom` cho `#ui-root`; phóng to bị giới hạn ở `max(1, cạnh ngắn / 340)`.

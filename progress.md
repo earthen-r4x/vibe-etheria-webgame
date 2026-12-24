@@ -163,3 +163,8 @@ Còn tồn tại: chưa thử với máy chủ Supabase thật; đồ đạc và
 - [x] Đặt và đổi tên người chơi trong bảng Tài khoản
 
 Còn tồn tại: kênh Broadcast công khai, mới dùng để hiển thị; chưa thử Realtime trên máy chủ thật.
+
+
+## Phase 15 — Tỉ lệ giao diện (2026-12-24)
+- [x] Cài đặt → Tỉ lệ giao diện 70–140% cho HUD, bảng và nút cảm ứng; được lưu lại
+- [x] Màn hình nhỏ tự giới hạn mức phóng to để các nút không đè nhau

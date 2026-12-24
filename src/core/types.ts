@@ -265,6 +265,8 @@ export type ControlBindings = Record<ControlAction, string>;
 export interface Settings {
   quality: QualityName;
   resolutionScale: number;
+  /** Size of the HUD, menus and touch controls; 1 is the designed size. */
+  uiScale: number;
   viewDistance: number;
   bloom: boolean;
   shadows: boolean;

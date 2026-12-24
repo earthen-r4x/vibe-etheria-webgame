@@ -148,7 +148,8 @@ export class InputManager {
     const knob = root.querySelector<HTMLElement>('#stick-knob');
     const zone = root.querySelector<HTMLElement>('#move-zone');
     if (!base || !knob || !zone) return;
-    const size = (): number => base.getBoundingClientRect().width || 104;
+    // Pointer positions are screen pixels; styles are in the scaled interface's pixels.
+    const scale = (): number => base.getBoundingClientRect().width / base.offsetWidth || 1;
     const move = (e: PointerEvent): void => {
       if (e.pointerId !== this.stickPointer) return;
       const rect = base.getBoundingClientRect();
@@ -160,7 +161,8 @@ export class InputManager {
         x *= max / len;
         y *= max / len;
       }
-      knob.style.transform = `translate(${x}px, ${y}px)`;
+      const z = scale();
+      knob.style.transform = `translate(${x / z}px, ${y / z}px)`;
       this.stickX = x / max;
       this.stickZ = -y / max;
     };
@@ -178,9 +180,10 @@ export class InputManager {
       if (e.pointerType !== 'touch') return;
       e.preventDefault();
       this.stickPointer = e.pointerId;
-      const s = size();
-      base.style.left = `${e.clientX - s / 2}px`;
-      base.style.top = `${e.clientY - s / 2}px`;
+      const s = base.offsetWidth || 104;
+      const z = scale();
+      base.style.left = `${e.clientX / z - s / 2}px`;
+      base.style.top = `${e.clientY / z - s / 2}px`;
       base.style.bottom = 'auto';
       base.classList.add('active');
       zone.setPointerCapture?.(e.pointerId);

@@ -152,7 +152,20 @@ export class HudController {
         this.togglePanel('screen-character');
       }
     });
-    this.on(byId('settings-form'), 'input', (e) => this.readSettings(e.target as HTMLInputElement));
+    this.on(byId('settings-form'), 'input', (e) => {
+      const field = e.target as HTMLInputElement;
+      // Resizing the dialog mid-drag would move the slider from under the pointer.
+      if (field.name === 'uiScale') this.showUiScale(Number(field.value));
+      else this.readSettings(field);
+    });
+    this.on(byId('settings-form'), 'change', (e) => {
+      const field = e.target as HTMLInputElement;
+      if (field.name !== 'uiScale') return;
+      // Its own preference: it does not turn the graphics preset into "custom".
+      this.settings = { ...this.settings, uiScale: Number(field.value) };
+      this.showUiScale(this.settings.uiScale);
+      this.options.onSettings(this.settings);
+    });
     this.on(byId('settings-form'), 'submit', (e) => e.preventDefault());
     this.on(byId('custom-settings-form'), 'input', (e) =>
       this.readSettings(e.target as HTMLInputElement | HTMLSelectElement));
@@ -280,7 +293,12 @@ export class HudController {
       .join('');
   }
 
+  private showUiScale(scale: number): void {
+    byId('ui-scale-value').textContent = `${Math.round(scale * 100)}%`;
+  }
+
   private writeSettings(): void {
+    this.showUiScale(this.settings.uiScale);
     for (const [key, value] of Object.entries(this.settings)) {
       for (const form of ['settings-form', 'custom-settings-form']) {
         const field = document.querySelector<HTMLInputElement | HTMLSelectElement>(`#${form} [name="${key}"]`);

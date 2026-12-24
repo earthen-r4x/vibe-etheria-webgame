@@ -5,7 +5,7 @@ import { InputManager } from './core/input';
 import { GameLoop } from './core/loop';
 import { cloudConfig, CloudSync } from './net/cloud';
 import { AuthoritativeClient } from './net/authoritative';
-import { detectQuality, loadSettings, saveSettings } from './core/settings';
+import { detectQuality, loadSettings, saveSettings, fitUiScale } from './core/settings';
 import { GameSimulation } from './core/simulation';
 import { SafeStorage } from './core/storage';
 import type { GameEvents, Settings } from './core/types';
@@ -63,10 +63,18 @@ async function bootstrap(): Promise<void> {
     cloud.onName = (name) => authoritative?.setName(name);
   }
 
+  let uiScale = settings.uiScale;
+  const applyUiScale = (): void => {
+    const scale = fitUiScale(uiScale, window.innerWidth, window.innerHeight);
+    document.documentElement.style.setProperty('--ui-scale', String(scale));
+  };
+  window.addEventListener('resize', applyUiScale);
   const apply = (next: Settings): void => {
     input.sensitivity = next.sensitivity;
     input.invertY = next.invertY;
     loop.fpsLimit = next.fpsLimit;
+    uiScale = next.uiScale;
+    applyUiScale();
     input.applyControls(next.controls);
   };
   apply(settings);
