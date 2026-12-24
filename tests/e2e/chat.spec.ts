@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /** Stands in for Supabase and the game server. */
-async function mockServer(page: Page, sent: string[]) {
+async function mockServer(page: Page, sent: string[], actions: string[] = []) {
   const user = { id: '00000000-0000-0000-0000-00000000000a', email: 'a@b.vn', aud: 'authenticated' };
   await page.route('https://fonts.googleapis.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   await page.route('https://*.supabase.co/**', async (route) => {
@@ -20,6 +20,7 @@ async function mockServer(page: Page, sent: string[]) {
     if (url.pathname === '/functions/v1/etheria-authoritative') {
       const body = request.postDataJSON() as { action: string; message?: string };
       const me = { user_id: user.id, name: 'Tôi', x: 0, z: 0, facing: 0, hp: 100, stamina: 100 };
+      actions.push(body.action);
       if (body.action === 'chat_send') sent.push(body.message!);
       // Newest first, like the real server.
       const messages = [...sent].reverse().map((message, i) => ({ id: `m${i}`, user_id: user.id, name: 'Tôi', message, created_at: '' }))
@@ -82,4 +83,18 @@ test.describe('phone', () => {
     await expect(page.locator('#chat-form')).toBeHidden();
     expect(sent).toEqual(['xin chao']);
   });
+});
+
+test('quitting to the title screen leaves the room, playing again rejoins', async ({ page }) => {
+  const actions: string[] = [];
+  await mockServer(page, [], actions);
+  await signInAndPlay(page);
+  await expect.poll(() => actions).toContain('join');
+  await page.click('#btn-pause');
+  await page.evaluate(() => window.advanceTime!(100));
+  await page.click('#btn-quit');
+  await expect.poll(() => actions).toContain('leave');
+  const joins = actions.filter((a) => a === 'join').length;
+  await page.click('#btn-start');
+  await expect.poll(() => actions.filter((a) => a === 'join').length).toBeGreaterThan(joins);
 });

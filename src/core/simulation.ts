@@ -472,8 +472,8 @@ export class GameSimulation {
   }
 
   /** A fresher position for another player than the last server answer. */
-  moveRemote(id: string, x: number, z: number, facing: number): void {
-    this.remotePlayers = this.remotePlayers.map((p) => (p.id === id ? { ...p, x, z, facing } : p));
+  moveRemote(id: string, x: number, z: number, facing: number, pose?: RemotePlayer['pose']): void {
+    this.remotePlayers = this.remotePlayers.map((p) => (p.id === id ? { ...p, x, z, facing, pose } : p));
   }
 
   /** Turn toward what is about to be struck, and let alert creatures dodge. */

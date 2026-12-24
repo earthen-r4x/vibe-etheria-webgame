@@ -168,3 +168,9 @@ Còn tồn tại: kênh Broadcast công khai, mới dùng để hiển thị; ch
 ## Phase 15 — Tỉ lệ giao diện (2026-12-24)
 - [x] Cài đặt → Tỉ lệ giao diện 70–140% cho HUD, bảng và nút cảm ứng; được lưu lại
 - [x] Màn hình nhỏ tự giới hạn mức phóng to để các nút không đè nhau
+
+
+## Phase 16 — Rời phòng, đồng bộ hoạt ảnh, chat (2026-12-24)
+- [x] Về menu, đóng trang hoặc AFK 10 phút thì rời phòng; người im lặng quá 90 giây (mất mạng, tắt máy) bị ẩn
+- [x] Đồng bộ đi/chạy/nhảy/bơi/lăn/đánh/ngồi, đồ cầm và trang bị của người khác
+- [x] Tin nhắn chat ẩn sau 30 giây (database vẫn giữ)

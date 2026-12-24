@@ -5,6 +5,7 @@ import { InputManager } from './core/input';
 import { GameLoop } from './core/loop';
 import { cloudConfig, CloudSync } from './net/cloud';
 import { AuthoritativeClient } from './net/authoritative';
+import { IdleGuard } from './net/idle';
 import { detectQuality, loadSettings, saveSettings, fitUiScale } from './core/settings';
 import { GameSimulation } from './core/simulation';
 import { SafeStorage } from './core/storage';
@@ -92,6 +93,25 @@ async function bootstrap(): Promise<void> {
   });
 
   const account = cloud ? new AccountPanel(cloud, bus) : null;
+
+  // Only someone actually in the world is in a room.
+  const kicked = document.getElementById('kick-notice')!;
+  authoritative?.setPresent(false);
+  bus.on('phase:changed', (phase) => {
+    authoritative?.setPresent(phase !== 'menu');
+    if (phase === 'playing') kicked.hidden = true;
+  });
+  window.addEventListener('pagehide', () => authoritative?.setPresent(false));
+  // A page restored from the back/forward cache carries on where it was.
+  window.addEventListener('pageshow', () => authoritative?.setPresent(simulation.getSnapshot().phase !== 'menu'));
+  const idle = new IdleGuard(() => {
+    simulation.quitToMenu();
+    kicked.hidden = false;
+  }, () => !!authoritative?.connected);
+  for (const type of ['keydown', 'pointerdown', 'pointermove', 'wheel']) {
+    window.addEventListener(type, () => idle.activity(), { capture: true, passive: true });
+  }
+  window.setInterval(() => idle.check(), 5000);
 
   installTestHooks({ simulation, loop, renderer });
   loop.start();

@@ -164,3 +164,10 @@ RPG sinh tồn 3D góc nhìn thứ ba. Engine: Three.js (WebGL2). Đích: Netlif
 ## Tỉ lệ giao diện
 
 - `uiScale` 0.7–1.4 (mặc định 1), áp dụng bằng CSS `zoom` cho `#ui-root`; phóng to bị giới hạn ở `max(1, cạnh ngắn / 340)`.
+
+## Hiện diện và hoạt ảnh
+
+- Chỉ ở trong phòng khi đã vào thế giới; về menu/đóng trang gửi `leave` (keepalive). AFK 10 phút: về menu.
+- Heartbeat `move` mỗi 20 giây; client ẩn người có `updated_at` cũ hơn 90 giây.
+- Broadcast kèm `pose` (motion, sitting, y, đòn đánh/lăn/bị đau, đồ cầm, trang bị), được kiểm tra khi nhận.
+- Chat hiển thị 30 giây.

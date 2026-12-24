@@ -133,7 +133,7 @@ export class Character {
     this.root.clear();
   }
 
-  animate(p: PlayerState, time: number, dt: number, sitting = false): void {
+  animate(p: Pick<PlayerState, 'motion' | 'stride' | 'attackTimer' | 'dodgeTimer' | 'hurtTimer'>, time: number, dt: number, sitting = false): void {
     const moving = p.motion === 'walk' || p.motion === 'run' || p.motion === 'swim';
     const run = p.motion === 'run';
     const swim = p.motion === 'swim';

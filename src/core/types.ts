@@ -137,6 +137,21 @@ export interface RemotePlayer {
   facing: number;
   hp: number;
   stamina: number;
+  /** What the player is doing, when they have told us directly. */
+  pose?: RemotePose;
+}
+
+export interface RemotePose {
+  /** When it arrived (performance.now), so action timers can run on. */
+  at: number;
+  y: number;
+  motion: Locomotion;
+  sitting: boolean;
+  attack: number;
+  dodge: number;
+  hurt: number;
+  held: ItemId | null;
+  equipment: Equipment;
 }
 
 export interface MultiplayerMessage {

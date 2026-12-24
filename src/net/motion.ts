@@ -4,6 +4,8 @@ export interface Motion {
   x: number;
   z: number;
   facing: number;
+  /** A RemotePose without `at`; checked on arrival. */
+  pose?: unknown;
 }
 
 export interface MotionLink {
