@@ -143,3 +143,23 @@ Phần còn lại của Phase 3 (sa mạc, vùng độc, thời tiết, rương)
 - [x] Ping và packet loss server
 - [x] Trạng thái server
 - [x] Checkbox bật/tắt trong Cài đặt đồ họa
+
+
+## Phase 13 — Sửa lỗi điện thoại, multiplayer và thanh chat (2026-12-23)
+- [x] Vùng cần điều khiển không còn che thanh vật phẩm và các nút
+- [x] Máy chủ chỉ được trừ máu (PvP), không ghi đè máu/thể lực; gục ngã xong vào lại được
+- [x] Token hết hạn được làm mới; vũ khí máy chủ không biết được quy đổi
+- [x] `003_move_jumps.sql`: tải bản lưu ở xa không còn bị kẹt vị trí (cần chạy trên Supabase)
+- [x] Thanh chat trên màn hình chơi; bỏ tổ đội và bang hội (bảng cũ trong database vẫn giữ)
+- [x] Hiện rương, bẫy, mưa, nhiệm vụ; tiếng mưa chỉ khi mưa; bia mộ không mất đồ; save cũ giữ rương
+
+Còn tồn tại: chưa thử với máy chủ Supabase thật; đồ đạc và PvE vẫn tính ở máy người chơi nên chưa chống gian lận hoàn toàn.
+
+
+## Phase 14 — Vị trí người chơi khác và tên (2026-12-24)
+- [x] Chuyển sang dự án Supabase ở Singapore
+- [x] Báo lỗi khi không vào được máy chủ và tự thử lại
+- [x] Vị trí gửi thẳng giữa người chơi qua Realtime Broadcast (10 lần/giây), chuyển động được làm mượt; polling vẫn dự phòng và máy chủ vẫn quyết định PvP
+- [x] Đặt và đổi tên người chơi trong bảng Tài khoản
+
+Còn tồn tại: kênh Broadcast công khai, mới dùng để hiển thị; chưa thử Realtime trên máy chủ thật.

@@ -15,6 +15,7 @@ import { Sky } from './sky';
 import { Structures } from './structures';
 import { WorldMarkers } from './world-markers';
 import { RemotePlayers } from './remote-players';
+import { Rain } from './rain';
 
 const GRASS = { low: 2500, medium: 6000, high: 12000, ultra: 20000 } as const;
 const SHADOW_QUALITY = { off: 0, low: 512, medium: 1024, high: 2048 } as const;
@@ -39,6 +40,7 @@ export class ThreeRenderer implements IRenderer {
   private readonly creatures = new CreatureLayer();
   private readonly markers = new WorldMarkers();
   private readonly remotePlayers = new RemotePlayers();
+  private readonly rain = new Rain();
   private hidden = new Set<number>();
   private builtFor = '';
   private width = 800;
@@ -63,7 +65,7 @@ export class ThreeRenderer implements IRenderer {
     this.renderer = renderer;
     this.rendererAntialias = this.settings.antialias;
     this.sky = new Sky(this.scene);
-    this.scene.add(this.hero.root, this.structures.root, this.creatures.root, this.markers.root, this.remotePlayers.root);
+    this.scene.add(this.hero.root, this.structures.root, this.creatures.root, this.markers.root, this.remotePlayers.root, this.rain.mesh);
     this.width = container.clientWidth || 800;
     this.height = container.clientHeight || 450;
     this.applySettings(this.settings);
@@ -145,7 +147,7 @@ export class ThreeRenderer implements IRenderer {
     this.creatures.update(snapshot.creatures, snapshot.camera.yaw, this.time);
     this.creatures.updateEffects(snapshot.projectiles, snapshot.effects);
     this.remotePlayers.update(snapshot.remotePlayers, snapshot.seed);
-    this.markers.update(snapshot.droppedItems, snapshot.grave);
+    this.markers.update(snapshot.droppedItems, snapshot.grave, snapshot.chests, snapshot.traps);
 
     const target = { x: pos.x, y: pos.y + 1.6, z: pos.z };
     const cam = snapshot.phase === 'menu'
@@ -156,7 +158,9 @@ export class ThreeRenderer implements IRenderer {
     this.camera.lookAt(target.x, target.y, target.z);
 
     const view = this.settings.viewDistance;
-    this.sky.update(snapshot.timeOfDay, pos, view, this.time);
+    const rain = snapshot.weather.intensity;
+    this.sky.update(snapshot.timeOfDay, pos, view, this.time, rain);
+    this.rain.update(pos, rain, dt);
     for (const chunk of this.world!.chunks) {
       chunk.group.visible = Math.hypot(chunk.x - pos.x, chunk.z - pos.z) < view + 60;
     }
@@ -256,6 +260,8 @@ export class ThreeRenderer implements IRenderer {
     this.markers.dispose();
     this.scene.remove(this.remotePlayers.root);
     this.remotePlayers.dispose();
+    this.scene.remove(this.rain.mesh);
+    this.rain.dispose();
     ThreeRenderer.disposeTree(this.scene);
     this.sky?.sun.shadow.map?.dispose();
     this.scene.clear();

@@ -14,6 +14,7 @@ const SHAPES = {
   temp: line('M10 4a2 2 0 0 1 4 0v10a4.500 4.500 0 1 1-4 0zM12 9v8'),
   bag: line('M5 9a7 7 0 0 1 14 0v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM9 4V3h6v1M8 14h8v4H8z'),
   person: line('M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c1-4.500 4-6 8-6s7 1.500 8 6'),
+  door: line('M6 21V4h12v17M3 21h18M14 12h.01'),
   map: line('M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14'),
   pause: line('M8 5v14M16 5v14'),
   sun: dot(12, 12, 4) + line('M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2'),

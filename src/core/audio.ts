@@ -6,8 +6,8 @@ import rockHit1 from '../assets/sfx/rock_hit1.mp3';
 import rockHit2 from '../assets/sfx/rock_hit2.mp3';
 import rockHit3 from '../assets/sfx/rock_hit3.mp3';
 import treeFall from '../assets/sfx/tree_fall.mp3';
-import birdMusic from '../assets/environment/bird_music.mp3';
-import rain from '../assets/environment/raining.mp3';
+import birdMusic from '../assets/environment/birds_loop.mp3';
+import rain from '../assets/environment/rain_loop.mp3';
 import type { SafeStorage } from './storage';
 import type { SfxName } from './types';
 
@@ -117,11 +117,11 @@ export class AudioEngine {
     }
   }
 
-  /** Birdsong in daylight, rain ambience stronger at night. */
-  setEnvironment(hour: number): void {
+  /** Birdsong on dry days; rain is only heard while it is raining. */
+  setEnvironment(hour: number, rainIntensity: number): void {
     const daylight = hour >= 5 && hour < 20;
-    this.setAmbient('birds', daylight, 0.16);
-    this.setAmbient('rain', true, daylight ? 0.025 : 0.09);
+    this.setAmbient('birds', daylight && rainIntensity === 0, 0.22);
+    this.setAmbient('rain', rainIntensity > 0, 0.35 * rainIntensity);
   }
 
   private setAmbient(name: AmbientName, enabled: boolean, volume: number): void {
