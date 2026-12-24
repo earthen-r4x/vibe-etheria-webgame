@@ -174,3 +174,11 @@ Còn tồn tại: kênh Broadcast công khai, mới dùng để hiển thị; ch
 - [x] Về menu, đóng trang hoặc AFK 10 phút thì rời phòng; người im lặng quá 90 giây (mất mạng, tắt máy) bị ẩn
 - [x] Đồng bộ đi/chạy/nhảy/bơi/lăn/đánh/ngồi, đồ cầm và trang bị của người khác
 - [x] Tin nhắn chat ẩn sau 30 giây (database vẫn giữ)
+
+
+## Phase 17 — Thế giới chung của phòng (2026-12-24)
+- [x] Phòng riêng dùng chung công trình và cây, đá đã khai thác; ban đầu lấy từ người mở phòng
+- [x] Khách không mất công trình của mình; rời phòng thì trở lại như cũ
+- [x] Nhận bản sửa chuyển phòng và kiểm tra cấu hình Supabase từ bản v11 của người dùng
+
+Còn tồn tại: phòng world không dùng chung; quái, rương, thời gian chưa đồng bộ; ai ở trong phòng cũng sửa được thế giới phòng.

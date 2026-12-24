@@ -1,4 +1,5 @@
 import type { EventBus } from '../core/eventBus';
+import { applyOps, diffWorld, parseOps, parseWorld, type RoomWorld } from '../core/roomWorld';
 import type { GameSimulation } from '../core/simulation';
 import type {
   GameEvents, MultiplayerMessage, MultiplayerRoom, MultiplayerSnapshot, RemotePlayer,
@@ -53,6 +54,8 @@ const HEARTBEAT_MS = 20_000;
 const GONE_MS = 90_000;
 const CHAT_MS = 30_000;
 
+const worldId = (roomId: string): string => `w:${roomId}`.slice(0, 64);
+
 const number = (value: unknown, fallback: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 
@@ -63,6 +66,16 @@ export class AuthoritativeClient {
   private lastMove = 0;
   private lastSent = { x: 0, z: 0, facing: 0 };
   private joining = false;
+  private pendingJoin = false;
+  /** Invalidates state responses that arrive after the player changed rooms. */
+  private roomEpoch = 0;
+  /** The shared world of a named room, as last agreed; null until it has loaded. */
+  private world: RoomWorld | null = null;
+  private worldRev = 0;
+  private worldDirty = false;
+  private worldBusy = false;
+  private worldSavedAt = 0;
+  private worldCheckedAt = 0;
   /** False while on the title screen: then we are in no room. */
   private present = true;
   private readonly chatEnds = new Map<string, number>();
@@ -96,6 +109,7 @@ export class AuthoritativeClient {
     const previous = this.token;
     this.token = token;
     window.clearTimeout(this.retry);
+    // A refreshed token is the same player: leaving would reset them for everyone.
     if (!token) {
       this.leaveRoom(previous);
       return;
@@ -116,9 +130,91 @@ export class AuthoritativeClient {
     return this.snapshot.connected;
   }
 
-  private leaveRoom(token: string | null): void {
+  /** Forget the room's world, saving anything not yet stored, then give up our place. */
+  private quit(token: string, roomId: string, member: boolean): void {
+    const saving = member && this.world && this.worldDirty ? this.saveWorld(token, roomId, this.world) : null;
+    this.world = null;
+    this.worldDirty = false;
+    this.worldCheckedAt = 0;
+    this.simulation.leaveRoomWorld();
+    if (!member) return;
     // keepalive lets the request finish even as the page is closing.
-    if (token && this.localId) void this.request('leave', token, { room_id: this.roomId }, true);
+    const leave = (): void => void this.request('leave', token, { room_id: roomId }, true);
+    // Saving needs us to still be in the room.
+    if (saving) void saving.finally(leave);
+    else leave();
+  }
+
+  /** The world 'world' stays personal; every other room has one of its own. */
+  private syncWorld(now: number): void {
+    if (this.roomId === 'world' || !this.localId || !this.token) return;
+    if (!this.world) {
+      if (now - this.worldCheckedAt >= 2000) void this.loadWorld(now);
+      return;
+    }
+    const current = this.simulation.sharedWorld();
+    const ops = diffWorld(this.world, current);
+    this.world = current;
+    if (ops) {
+      this.link?.send({ id: this.localId, world: ops });
+      this.worldDirty = true;
+    }
+    if (this.worldDirty) {
+      if (now - this.worldSavedAt >= 1000) void this.saveWorld(this.token, this.roomId, this.world);
+    } else if (now - this.worldCheckedAt >= 5000) {
+      // Catches up on anything the direct messages missed.
+      void this.loadWorld(now);
+    }
+  }
+
+  private async loadWorld(now: number): Promise<void> {
+    if (this.worldBusy || !this.token) return;
+    this.worldBusy = true;
+    this.worldCheckedAt = now;
+    const { token, roomId, roomEpoch } = this;
+    try {
+      const response = await this.request('entity_state', token, { room_id: roomId });
+      if (this.roomEpoch !== roomEpoch || !this.localId) return;
+      const entities = (response.data as { entities?: { id?: string; state?: Record<string, unknown> }[] } | undefined)?.entities;
+      // An error must not look like an empty room, or we would overwrite it.
+      if (!entities) return;
+      const record = entities.find((e) => e.id === worldId(roomId))?.state;
+      const stored = parseWorld(record?.world);
+      if (!stored) {
+        if (this.world) return;
+        // Nobody has been here: whoever opens the room brings their own world.
+        this.simulation.enterRoomWorld(this.simulation.sharedWorld());
+        this.world = this.simulation.sharedWorld();
+        await this.saveWorld(token, roomId, this.world);
+        return;
+      }
+      const rev = Number(record?.rev);
+      // Not over changes of our own that are still on their way.
+      if (this.world && (rev === this.worldRev || record?.by === this.localId || diffWorld(this.world, this.simulation.sharedWorld()))) return;
+      this.worldRev = rev;
+      this.simulation.enterRoomWorld(stored);
+      this.world = this.simulation.sharedWorld();
+    } finally {
+      this.worldBusy = false;
+    }
+  }
+
+  private async saveWorld(token: string, roomId: string, world: RoomWorld): Promise<void> {
+    this.worldDirty = false;
+    this.worldSavedAt = Date.now();
+    this.worldRev = this.worldSavedAt;
+    const response = await this.request('entity_upsert', token, {
+      room_id: roomId, id: worldId(roomId), kind: 'world', x: 0, z: 0, hp: 0,
+      state: { by: this.localId, rev: this.worldRev, world },
+    });
+    if (response.ok === false && this.roomId === roomId && this.world) this.worldDirty = true;
+  }
+
+  private leaveRoom(token: string | null): void {
+    // Invalidate in-flight state/join responses before clearing the roster.
+    this.roomEpoch += 1;
+    this.pendingJoin = false;
+    if (token) this.quit(token, this.roomId, !!this.localId);
     this.localId = null;
     this.closeLink();
     window.clearInterval(this.timer);
@@ -141,26 +237,52 @@ export class AuthoritativeClient {
 
   async joinRoom(roomId: string): Promise<void> {
     if (!this.token || !roomId.trim()) return;
-    this.roomId = roomId.trim().slice(0, 64);
+    const next = roomId.trim().slice(0, 64);
+    if (next !== this.roomId) {
+      // Leave the old membership before changing the room. A delayed response
+      // from the old room must never repopulate the new room's player list.
+      const oldRoom = this.roomId;
+      const oldId = this.localId;
+      const oldToken = this.token;
+      this.roomEpoch += 1;
+      this.roomId = next;
+      this.localId = null;
+      if (oldToken) this.quit(oldToken, oldRoom, !!oldId);
+      this.closeLink();
+      window.clearInterval(this.timer);
+      this.timer = 0;
+      this.snapshot.connected = false;
+      this.snapshot.players = [];
+      this.snapshot.chat = [];
+      this.chatEnds.clear();
+      this.simulation.setAuthoritativeState([], null);
+      this.emit();
+    }
     await this.join(this.token, this.roomId);
   }
 
   private async join(token: string, roomId: string): Promise<void> {
-    if (this.joining || !this.present) return;
+    if (!this.present || !token) return;
+    // Do not silently discard a room change while another join request is in flight.
+    if (this.joining) {
+      this.pendingJoin = true;
+      return;
+    }
     this.joining = true;
+    const epoch = this.roomEpoch;
     window.clearTimeout(this.retry);
     try {
       const response = await this.request('join', token, { room_id: roomId, name: this.name });
       const id = response.data?.player?.user_id ?? response.data?.player?.id ?? null;
-      // We may have gone to the title screen or signed out while this was on its way.
-      if (!this.present || this.token !== token) {
+      // Ignore stale joins and remove their server-side membership.
+      if (!this.present || this.token !== token || this.roomId !== roomId || this.roomEpoch !== epoch) {
         if (id) void this.request('leave', token, { room_id: roomId }, true);
         return;
       }
       this.localId = id;
       if (this.localId) {
-        // Report the real position at once, not only after the first step.
         this.lastMove = 0;
+        this.lastSent = { x: Number.NaN, z: Number.NaN, facing: Number.NaN };
         this.snapshot.connected = true;
         delete this.snapshot.error;
         this.emit();
@@ -169,7 +291,6 @@ export class AuthoritativeClient {
         this.closeLink();
         this.link = this.openMotion?.(roomId, (payload) => this.receive(payload)) ?? null;
       } else {
-        // Say why, and keep trying: the server may only just have been set up.
         this.snapshot.connected = false;
         this.snapshot.error = response.error?.message ?? response.message ?? 'Máy chủ trả lời không hợp lệ';
         window.clearInterval(this.timer);
@@ -178,6 +299,10 @@ export class AuthoritativeClient {
       }
     } finally {
       this.joining = false;
+      if (this.pendingJoin) {
+        this.pendingJoin = false;
+        if (this.present && this.token) void this.join(this.token, this.roomId);
+      }
     }
   }
 
@@ -186,6 +311,7 @@ export class AuthoritativeClient {
     const now = Date.now();
     this.expireChat(now);
     if (now - this.lastMove >= HEARTBEAT_MS) this.move(now);
+    this.syncWorld(now);
     if (this.simulation.getSnapshot().phase !== 'playing') return;
     this.share(now);
     // One request at a time, so a slow connection does not pile them up.
@@ -246,6 +372,12 @@ export class AuthoritativeClient {
   private receive(payload: unknown): void {
     const m = (payload ?? {}) as Partial<Motion>;
     const known = typeof m.id === 'string' && m.id !== this.localId ? this.server.get(m.id) : undefined;
+    const ops = known && this.world ? parseOps((m as { world?: unknown }).world) : null;
+    if (ops && this.world) {
+      this.simulation.changeRoomWorld(ops);
+      this.world = applyOps(this.world, ops);
+      return;
+    }
     if (!known || !Number.isFinite(m.x) || !Number.isFinite(m.z) || !Number.isFinite(m.facing)) return;
     const motion = m as Motion;
     if (Math.hypot(motion.x - known.x, motion.z - known.z) > MAX_DRIFT) return;
@@ -270,8 +402,13 @@ export class AuthoritativeClient {
 
   async state(): Promise<ServerResponse | undefined> {
     if (!this.token || !this.present) return;
-    const response = await this.request('state', this.token, { room_id: this.roomId });
-    if (!this.present) return response;
+    const token = this.token;
+    const roomId = this.roomId;
+    const epoch = this.roomEpoch;
+    const response = await this.request('state', token, { room_id: roomId });
+    // A slow response from a previous room/device session must not overwrite
+    // the currently selected room's roster.
+    if (!this.present || this.token !== token || this.roomId !== roomId || this.roomEpoch !== epoch) return response;
     // Another tab or device took us out of the room: come back.
     if (response.error?.code === 'NOT_IN_ROOM') await this.join(this.token, this.roomId);
     if (!response.data?.players) return response;
@@ -360,6 +497,19 @@ export class AuthoritativeClient {
     return response;
   }
 
+  /** Make the room if nobody has yet, then go there. The server would happily list it twice. */
+  async openRoom(roomId: string): Promise<ServerResponse> {
+    const name = roomId.trim().slice(0, 64);
+    if (!name) return { ok: false, error: { message: 'Hãy nhập tên phòng' } };
+    await this.roomState();
+    if (name !== 'world' && !this.snapshot.rooms.some((r) => r.room_id === name)) {
+      const made = await this.roomCreate(name);
+      if (made.ok === false) return made;
+    }
+    await this.joinRoom(name);
+    return this.roomState();
+  }
+
   roomCreate(roomId: string): Promise<ServerResponse> {
     return this.call('room_create', { room_id: roomId });
   }
@@ -422,6 +572,7 @@ export class AuthoritativeClient {
       players: this.snapshot.players.map((p) => ({ ...p })),
       chat: this.snapshot.chat.map((m) => ({ ...m })),
       rooms: this.snapshot.rooms.map((r) => ({ ...r })),
+      roomId: this.roomId,
       ...(this.snapshot.error ? { error: this.snapshot.error } : {}),
     });
   }
