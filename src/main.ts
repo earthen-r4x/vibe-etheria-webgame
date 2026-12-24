@@ -54,10 +54,14 @@ async function bootstrap(): Promise<void> {
   const offline = params.get('test') === '1' && params.get('cloud') !== '1';
   const config = offline ? null : cloudConfig();
   const cloud = config ? new CloudSync(config, storage, simulation, () => loop.renderNow()) : null;
-  const authoritative = config ? new AuthoritativeClient({ endpoint: config.serverUrl }, simulation, bus) : null;
+  const authoritative = config ? new AuthoritativeClient({ endpoint: config.serverUrl }, simulation, bus,
+    (room, receive) => cloud!.openMotion(room, receive)) : null;
   bus.on('network:stats', ({ pingMs, lossPercent }) => loop.setNetworkStats(pingMs, lossPercent));
   bus.on('multiplayer:changed', ({ connected }) => loop.setServerConnected(connected));
-  if (cloud) cloud.onAuthChange = (token) => authoritative?.setToken(token);
+  if (cloud) {
+    cloud.onAuthChange = (token) => authoritative?.setToken(token);
+    cloud.onName = (name) => authoritative?.setName(name);
+  }
 
   const apply = (next: Settings): void => {
     input.sensitivity = next.sensitivity;

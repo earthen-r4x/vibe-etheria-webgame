@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { parseSave } from '../core/save';
 import type { GameSimulation } from '../core/simulation';
 import type { SafeStorage } from '../core/storage';
+import type { MotionLink } from './motion';
 
 export interface CloudConfig {
   url: string;
@@ -18,13 +19,15 @@ export function cloudConfig(): CloudConfig | null {
     ? {
       url,
       key,
-      serverUrl: serverUrl || 'https://shatxzeigjpvouqcveqm.supabase.co/functions/v1/etheria-authoritative',
+      serverUrl: serverUrl || 'https://irfzvojtefigtwtoawjy.supabase.co/functions/v1/etheria-authoritative?forceFunctionRegion=ap-southeast-1',
     }
     : null;
 }
 
 export interface CloudState {
   email: string | null;
+  /** Shown to other players; empty while signed out. */
+  name: string;
   busy: boolean;
   message: string;
 }
@@ -45,9 +48,10 @@ const explain = (message: string): string => {
  * successfully, and a stale device (older revision) is refused.
  */
 export class CloudSync {
-  state: CloudState = { email: null, busy: false, message: '' };
+  state: CloudState = { email: null, name: '', busy: false, message: '' };
   onChange: () => void = () => {};
   onAuthChange: (token: string | null) => void = () => {};
+  onName: (name: string) => void = () => {};
   private client: Promise<SupabaseClient> | null = null;
   private userId: string | null = null;
   /** Revision on the server; null while saving is not allowed. */
@@ -65,7 +69,14 @@ export class CloudSync {
   /** The library is only downloaded once this is first needed. */
   private connect(): Promise<SupabaseClient> {
     this.client ??= import('@supabase/supabase-js').then(({ createClient }) =>
-      createClient(this.config.url, this.config.key, { auth: { storage: this.storage } }));
+      createClient(this.config.url, this.config.key, { auth: { storage: this.storage } }))
+      .then((client) => {
+        // Access tokens expire after an hour; the game server needs the new one.
+        client.auth.onAuthStateChange((event, session) => {
+          if (event === 'TOKEN_REFRESHED' && session) this.onAuthChange(session.access_token);
+        });
+        return client;
+      });
     return this.client;
   }
 
@@ -84,6 +95,26 @@ export class CloudSync {
     } finally {
       this.update({ busy: false });
     }
+  }
+
+  /** Realtime broadcast for one room. If it cannot connect, the game keeps polling. */
+  openMotion(room: string, receive: (payload: unknown) => void): MotionLink {
+    let send: MotionLink['send'] = () => {};
+    let leave = (): void => {};
+    let closed = false;
+    void this.connect().then((client) => {
+      if (closed) return;
+      const channel = client.channel(`etheria-motion:${room}`);
+      channel.on('broadcast', { event: 'move' }, ({ payload }) => receive(payload));
+      channel.subscribe((status) => {
+        // Before joining, send() would fall back to one HTTP request per message.
+        send = status === 'SUBSCRIBED'
+          ? (motion) => void channel.send({ type: 'broadcast', event: 'move', payload: motion })
+          : () => {};
+      });
+      leave = () => void client.removeChannel(channel);
+    });
+    return { send: (motion) => send(motion), close: () => { closed = true; send = () => {}; leave(); } };
   }
 
   /** Resume an earlier session, if any. */
@@ -114,6 +145,18 @@ export class CloudSync {
     });
   }
 
+  /** Kept with the account, so it follows the player to other devices. */
+  rename(wanted: string): Promise<void> {
+    const name = wanted.trim().slice(0, 24);
+    if (!name || !this.userId) return Promise.resolve();
+    return this.run(async (client) => {
+      const { error } = await client.auth.updateUser({ data: { display_name: name } });
+      if (error) throw error;
+      this.onName(name);
+      this.update({ name, message: 'Đã đổi tên' });
+    });
+  }
+
   signOut(): Promise<void> {
     return this.run(async (client) => {
       await this.save();
@@ -121,16 +164,20 @@ export class CloudSync {
       this.close();
       this.simulation.reset();
       this.redraw();
-      this.update({ email: null, message: 'Đã đăng xuất' });
+      this.update({ email: null, name: '', message: 'Đã đăng xuất' });
     });
   }
 
-  private async open(client: SupabaseClient, user: { id: string; email?: string }): Promise<void> {
+  private async open(client: SupabaseClient, user: { id: string; email?: string; user_metadata?: { display_name?: unknown } }): Promise<void> {
     this.close();
     this.userId = user.id;
+    const saved = user.user_metadata?.display_name;
+    // Never derived from the email, which other players must not see.
+    const name = (typeof saved === 'string' && saved.trim().slice(0, 24)) || `Người chơi ${user.id.slice(-4)}`;
+    this.onName(name);
     const session = await client.auth.getSession();
     this.onAuthChange(session.data.session?.access_token ?? null);
-    this.update({ email: user.email ?? 'đã đăng nhập' });
+    this.update({ email: user.email ?? 'đã đăng nhập', name });
     const { data, error } = await client.from('saves').select('data, revision').eq('user_id', user.id).maybeSingle();
     if (error) throw error;
     if (data) {

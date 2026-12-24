@@ -110,9 +110,8 @@ test('pause panel opens control settings and remaps interact to F', async ({ pag
   expect(state.inventory.stick).toBeGreaterThan(0);
   await page.click('#btn-multiplayer');
   await expect(page.locator('#screen-multiplayer')).toBeVisible();
-  await expect(page.locator('#chat-input')).toBeVisible();
-  await expect(page.locator('#party-members')).toBeVisible();
-  await expect(page.locator('#guild-members')).toBeVisible();
+  await expect(page.locator('#room-list')).toBeAttached();
+  await expect(page.locator('#room-id')).toBeVisible();
 });
 
 test('pick up, craft an axe, hold it and chop with the left mouse button', async ({ page }) => {

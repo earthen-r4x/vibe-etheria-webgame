@@ -43,6 +43,11 @@ export class InputManager {
     const { stage, touchRoot } = options;
 
     this.listen(window, 'keydown', (e: KeyboardEvent) => {
+      // Typing (chat, room names) must not move the character.
+      if ((e.target as Element | null)?.closest?.('input:not([type="range"]):not([type="checkbox"]), textarea')) {
+        this.keys.clear();
+        return;
+      }
       this.setTouch(false);
       if (e.code === this.controls.pause) {
         if (!e.repeat && !(e.code === 'Escape' && this.interceptEscape())) this.pause = true;

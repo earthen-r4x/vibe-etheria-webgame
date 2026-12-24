@@ -17,6 +17,7 @@ import { iconSvg } from './icons';
 import { NEED_MESSAGES, SPELL_NAMES, STATUS_NAMES } from './labels';
 import { Minimap } from './minimap';
 import { MultiplayerPanel } from './multiplayer';
+import { ChatBar } from './chat';
 import { heldHtml, promptHtml, STATUS_ICONS } from './status-view';
 import { decorateIcons, uiIcon, type UiIcon } from './ui-icons';
 
@@ -60,6 +61,7 @@ export class HudController {
   private readonly inventory: InventoryPanel;
   private readonly character: CharacterPanel;
   private readonly multiplayer: MultiplayerPanel;
+  private readonly chatBar: ChatBar;
   private barSignature = '';
   private readonly markup = new Map<string, string>();
   private runtimeStatsVisible = false;
@@ -93,6 +95,7 @@ export class HudController {
     this.inventory = new InventoryPanel(simulation);
     this.character = new CharacterPanel(simulation);
     this.multiplayer = new MultiplayerPanel(options.authoritative, bus);
+    this.chatBar = new ChatBar(options.authoritative, bus);
     this.click('btn-character', () => this.togglePanel('screen-character'));
     this.click('btn-character-close', () => this.togglePanel('screen-character'));
     this.click('btn-multiplayer', () => this.togglePanel('screen-multiplayer'));
@@ -140,6 +143,7 @@ export class HudController {
     this.on(window, 'keydown', (e) => {
       const key = e as KeyboardEvent;
       if (key.repeat || this.phase !== 'playing') return;
+      if ((e.target as Element).closest?.('input:not([type="range"]):not([type="checkbox"]), textarea')) return;
       if (DIALOGS.some((id) => !byId(id).hidden)) return;
       if (key.code === this.settings.controls.map) this.toggleMap();
       if (key.code === this.settings.controls.inventory) this.togglePanel('screen-inventory');
@@ -366,12 +370,16 @@ export class HudController {
   }
 
   private sync(s: GameSnapshot): void {
-    this.options.audio.setEnvironment(s.timeOfDay);
+    this.options.audio.setEnvironment(s.timeOfDay, s.weather.intensity);
     const p = s.player;
     this.bar('hp', p.hp, p.maxHp);
     this.bar('stamina', p.stamina, p.maxStamina);
     byId('stamina-bar').classList.toggle('exhausted', p.exhausted);
     byId('hud-clock').textContent = formatHour(s.timeOfDay);
+    const quest = s.questTracker.quests.find((q) => q.id === s.questTracker.activeId);
+    const line = byId('hud-quest');
+    line.hidden = !quest;
+    if (quest && line.textContent !== quest.description) line.textContent = quest.description;
     this.syncSurvival(s);
     this.syncBars(s);
     this.inventory.update(s);
@@ -402,6 +410,7 @@ export class HudController {
     this.inventory.dispose();
     this.character.dispose();
     this.multiplayer.dispose();
+    this.chatBar.dispose();
     for (const cleanup of this.cleanups) cleanup();
     this.cleanups.length = 0;
   }

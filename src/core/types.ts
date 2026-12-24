@@ -147,11 +147,6 @@ export interface MultiplayerMessage {
   created_at: string;
 }
 
-export interface MultiplayerMember {
-  user_id: string;
-  role: string;
-}
-
 export interface MultiplayerRoom {
   id: string;
   room_id: string;
@@ -163,9 +158,9 @@ export interface MultiplayerSnapshot {
   connected: boolean;
   players: RemotePlayer[];
   chat: MultiplayerMessage[];
-  party: MultiplayerMember[];
-  guild: MultiplayerMember[];
   rooms: MultiplayerRoom[];
+  /** Why the game server could not be joined. */
+  error?: string;
 }
 
 export interface Effect extends Vec3 {

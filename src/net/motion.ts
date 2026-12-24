@@ -1,0 +1,15 @@
+/** A player's position, passed straight between players in a room. */
+export interface Motion {
+  id: string;
+  x: number;
+  z: number;
+  facing: number;
+}
+
+export interface MotionLink {
+  send(motion: Motion): void;
+  close(): void;
+}
+
+/** `receive` gets whatever another client sent, so it must be checked. */
+export type OpenMotion = (room: string, receive: (payload: unknown) => void) => MotionLink;

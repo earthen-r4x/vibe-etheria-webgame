@@ -1,8 +1,9 @@
 import type { EventBus } from '../core/eventBus';
 import type { GameSimulation } from '../core/simulation';
 import type {
-  GameEvents, MultiplayerMessage, MultiplayerMember, MultiplayerRoom, MultiplayerSnapshot, RemotePlayer,
+  GameEvents, MultiplayerMessage, MultiplayerRoom, MultiplayerSnapshot, RemotePlayer,
 } from '../core/types';
+import type { Motion, MotionLink, OpenMotion } from './motion';
 
 export interface AuthoritativeConfig {
   endpoint: string;
@@ -21,6 +22,8 @@ type ServerPlayer = {
 
 export type ServerResponse = {
   ok?: boolean;
+  /** Set by Supabase itself when the request never reaches the function. */
+  message?: string;
   data?: {
     player?: ServerPlayer;
     players?: ServerPlayer[];
@@ -28,6 +31,19 @@ export type ServerResponse = {
   };
   error?: { code?: string; message?: string };
 };
+
+/** Weapons the server has damage values for; it rejects any other id. */
+const SERVER_WEAPONS: Record<string, string> = {
+  wood_spear: 'wood_spear', iron_spear: 'wood_spear', iron_sword: 'iron_sword',
+  mithril_sword: 'mithril_sword', orichalcum_blade: 'orichalcum_blade',
+};
+
+/** A live position further than this from the server's is not believed. */
+const MAX_DRIFT = 15;
+/** How long a live position outranks the older one the server reports. */
+const LIVE_MS = 1500;
+const SEND_MS = 100;
+const POLL_MS = 500;
 
 const number = (value: unknown, fallback: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
@@ -39,19 +55,27 @@ export class AuthoritativeClient {
   private lastMove = 0;
   private lastSent = { x: 0, z: 0, facing: 0 };
   private joining = false;
-  private lastPingAt = 0;
+  private retry = 0;
+  private lastPollAt = 0;
+  private polling = false;
+  private link: MotionLink | null = null;
+  private lastShared = { at: 0, x: 0, z: 0, facing: 0 };
+  private readonly server = new Map<string, { x: number; z: number }>();
+  private readonly live = new Map<string, Motion & { at: number }>();
   private pingMs = 0;
   private failedRequests = 0;
   private requestCount = 0;
   private roomId = 'world';
+  private name = 'Người chơi';
   private readonly snapshot: MultiplayerSnapshot = {
-    connected: false, players: [], chat: [], party: [], guild: [], rooms: [],
+    connected: false, players: [], chat: [], rooms: [],
   };
 
   constructor(
     private readonly config: AuthoritativeConfig,
     private readonly simulation: GameSimulation,
     private readonly bus: EventBus<GameEvents>,
+    private readonly openMotion?: OpenMotion,
   ) {
     bus.on('remote:attack', ({ targetId, weapon }) => void this.attack(targetId, weapon));
   }
@@ -60,16 +84,26 @@ export class AuthoritativeClient {
     if (token === this.token) return;
     const previous = this.token;
     this.token = token;
+    window.clearTimeout(this.retry);
     if (!token) {
       if (previous) void this.request('leave', previous, { room_id: this.roomId });
       this.localId = null;
+      this.closeLink();
       window.clearInterval(this.timer);
       this.timer = 0;
       this.snapshot.connected = false;
+      delete this.snapshot.error;
       this.emit();
       return;
     }
     void this.join(token, this.roomId);
+  }
+
+  /** Joining again is how the server learns a new name. */
+  setName(name: string): void {
+    if (name === this.name) return;
+    this.name = name;
+    if (this.token && this.snapshot.connected) void this.join(this.token, this.roomId);
   }
 
   async joinRoom(roomId: string): Promise<void> {
@@ -81,14 +115,25 @@ export class AuthoritativeClient {
   private async join(token: string, roomId: string): Promise<void> {
     if (this.joining) return;
     this.joining = true;
+    window.clearTimeout(this.retry);
     try {
-      const response = await this.request('join', token, { room_id: roomId, name: 'Etheria Player' });
+      const response = await this.request('join', token, { room_id: roomId, name: this.name });
       this.localId = response.data?.player?.user_id ?? response.data?.player?.id ?? null;
       if (this.localId) {
         this.snapshot.connected = true;
+        delete this.snapshot.error;
         this.emit();
         window.clearInterval(this.timer);
-        this.timer = window.setInterval(() => void this.tick(), 250);
+        this.timer = window.setInterval(() => void this.tick(), SEND_MS);
+        this.closeLink();
+        this.link = this.openMotion?.(roomId, (payload) => this.receive(payload)) ?? null;
+      } else if (this.token === token) {
+        // Say why, and keep trying: the server may only just have been set up.
+        this.snapshot.connected = false;
+        this.snapshot.error = response.error?.message ?? response.message ?? 'Máy chủ trả lời không hợp lệ';
+        window.clearInterval(this.timer);
+        this.emit();
+        this.retry = window.setTimeout(() => void this.join(token, roomId), 5000);
       }
     } finally {
       this.joining = false;
@@ -98,16 +143,20 @@ export class AuthoritativeClient {
   private async tick(): Promise<void> {
     if (!this.token || this.simulation.getSnapshot().phase !== 'playing') return;
     const now = Date.now();
-    if (now - this.lastPingAt >= 1000) {
-      this.lastPingAt = now;
+    this.share(now);
+    // One request at a time, so a slow connection does not pile them up.
+    if (now - this.lastPollAt >= POLL_MS && !this.polling) {
+      this.lastPollAt = now;
+      this.polling = true;
       const started = performance.now();
-      const response = await this.request('state', this.token, { room_id: this.roomId });
-      this.pingMs = Math.round(performance.now() - started);
-      if (response.ok === false) this.failedRequests += 1;
-      this.requestCount += 1;
-      this.bus.emit('network:stats', {
-        pingMs: this.pingMs,
-        lossPercent: this.requestCount ? (this.failedRequests / this.requestCount) * 100 : 0,
+      void this.state().then((response) => {
+        this.polling = false;
+        this.pingMs = Math.round(performance.now() - started);
+        this.bus.emit('network:stats', {
+          pingMs: this.pingMs,
+          lossPercent: this.requestCount ? (this.failedRequests / this.requestCount) * 100 : 0,
+        });
+        if (response?.ok === false) this.emit();
       });
     }
     const p = this.simulation.getSnapshot().player;
@@ -118,10 +167,38 @@ export class AuthoritativeClient {
       this.lastSent = { x: p.x, z: p.z, facing: p.facing };
       void this.request('move', this.token, { room_id: this.roomId, x: p.x, z: p.z, facing: p.facing });
     }
-    if (now % 1000 < 250) await this.state();
+    if (now % 2000 < SEND_MS) await this.chatState();
   }
 
-  async state(): Promise<void> {
+  /** Tell the others in the room where we are, without going through the database. */
+  private share(now: number): void {
+    if (!this.link || !this.localId || !this.snapshot.players.some((o) => o.id !== this.localId)) return;
+    const { x, z, facing } = this.simulation.getSnapshot().player;
+    const last = this.lastShared;
+    const still = Math.hypot(x - last.x, z - last.z) < 0.02 && Math.abs(facing - last.facing) < 0.03;
+    // Standing still is repeated now and then, so it stays fresher than the server's copy.
+    if (still && now - last.at < 1000) return;
+    this.lastShared = { at: now, x, z, facing };
+    this.link.send({ id: this.localId, x, z, facing });
+  }
+
+  private receive(payload: unknown): void {
+    const m = (payload ?? {}) as Partial<Motion>;
+    const known = typeof m.id === 'string' && m.id !== this.localId ? this.server.get(m.id) : undefined;
+    if (!known || !Number.isFinite(m.x) || !Number.isFinite(m.z) || !Number.isFinite(m.facing)) return;
+    const motion = m as Motion;
+    if (Math.hypot(motion.x - known.x, motion.z - known.z) > MAX_DRIFT) return;
+    this.live.set(motion.id, { id: motion.id, x: motion.x, z: motion.z, facing: motion.facing, at: Date.now() });
+    this.simulation.moveRemote(motion.id, motion.x, motion.z, motion.facing);
+  }
+
+  private closeLink(): void {
+    this.link?.close();
+    this.link = null;
+    this.live.clear();
+  }
+
+  async state(): Promise<ServerResponse | undefined> {
     if (!this.token) return;
     const response = await this.request('state', this.token, { room_id: this.roomId });
     const players = (response.data?.players ?? []).map((p): RemotePlayer => ({
@@ -133,15 +210,29 @@ export class AuthoritativeClient {
       hp: Math.round(number(p.hp, 100)),
       stamina: Math.round(number(p.stamina, 100)),
     })).filter((p) => p.id);
+    this.server.clear();
+    for (const player of players) {
+      this.server.set(player.id, { x: player.x, z: player.z });
+      const live = this.live.get(player.id);
+      if (live && Date.now() - live.at < LIVE_MS) Object.assign(player, { x: live.x, z: live.z, facing: live.facing });
+    }
     this.snapshot.players = players;
     this.simulation.setAuthoritativeState(players, this.localId);
     this.emit();
+    // The server keeps the fallen at 0 health for good; after respawning, join afresh.
+    const me = players.find((p) => p.id === this.localId);
+    if (me && me.hp <= 0 && this.simulation.getSnapshot().phase === 'playing') {
+      await this.request('leave', this.token, { room_id: this.roomId });
+      await this.join(this.token, this.roomId);
+    }
+    return response;
   }
 
   private async attack(targetId: string, weapon: string): Promise<void> {
     if (!this.token) return;
     await this.request('attack', this.token, {
-      room_id: this.roomId, target_id: targetId, weapon, request_id: crypto.randomUUID(),
+      room_id: this.roomId, target_id: targetId, weapon: SERVER_WEAPONS[weapon] ?? 'bare_hands',
+      request_id: crypto.randomUUID(),
     });
     await this.state();
   }
@@ -177,49 +268,12 @@ export class AuthoritativeClient {
   async chatState(): Promise<ServerResponse> {
     const response = await this.call('chat_state', { room_id: this.roomId });
     const data = response.data as { messages?: MultiplayerMessage[] } | undefined;
-    this.snapshot.chat = data?.messages ?? [];
-    this.emit();
+    // The server sends newest first; a failed poll keeps what is already shown.
+    if (data?.messages) {
+      this.snapshot.chat = [...data.messages].reverse();
+      this.emit();
+    }
     return response;
-  }
-
-  partyCreate(name: string): Promise<ServerResponse> {
-    return this.call('party_create', { room_id: this.roomId, name });
-  }
-
-  partyInvite(partyId: string, userId: string): Promise<ServerResponse> {
-    return this.call('party_invite', { party_id: partyId, user_id: userId });
-  }
-
-  partyAccept(partyId: string): Promise<ServerResponse> {
-    return this.call('party_accept', { party_id: partyId });
-  }
-
-  partyLeave(partyId: string): Promise<ServerResponse> {
-    return this.call('party_leave', { party_id: partyId });
-  }
-
-  partyState(partyId: string): Promise<ServerResponse> {
-    return this.partyRead(partyId);
-  }
-
-  guildCreate(name: string): Promise<ServerResponse> {
-    return this.call('guild_create', { name });
-  }
-
-  guildInvite(guildId: string, userId: string): Promise<ServerResponse> {
-    return this.call('guild_invite', { guild_id: guildId, user_id: userId });
-  }
-
-  guildAccept(guildId: string): Promise<ServerResponse> {
-    return this.call('guild_accept', { guild_id: guildId });
-  }
-
-  guildLeave(guildId: string): Promise<ServerResponse> {
-    return this.call('guild_leave', { guild_id: guildId });
-  }
-
-  guildState(guildId: string): Promise<ServerResponse> {
-    return this.guildRead(guildId);
   }
 
   roomCreate(roomId: string): Promise<ServerResponse> {
@@ -270,22 +324,6 @@ export class AuthoritativeClient {
     return this.call('stats_state');
   }
 
-  private async partyRead(partyId: string): Promise<ServerResponse> {
-    const response = await this.call('party_state', { party_id: partyId });
-    const data = response.data as { members?: MultiplayerMember[] } | undefined;
-    this.snapshot.party = data?.members ?? [];
-    this.emit();
-    return response;
-  }
-
-  private async guildRead(guildId: string): Promise<ServerResponse> {
-    const response = await this.call('guild_state', { guild_id: guildId });
-    const data = response.data as { members?: MultiplayerMember[] } | undefined;
-    this.snapshot.guild = data?.members ?? [];
-    this.emit();
-    return response;
-  }
-
   private async roomRead(): Promise<ServerResponse> {
     const response = await this.call('room_state');
     const data = response.data as { rooms?: MultiplayerRoom[] } | undefined;
@@ -299,14 +337,15 @@ export class AuthoritativeClient {
       connected: this.snapshot.connected,
       players: this.snapshot.players.map((p) => ({ ...p })),
       chat: this.snapshot.chat.map((m) => ({ ...m })),
-      party: this.snapshot.party.map((m) => ({ ...m })),
-      guild: this.snapshot.guild.map((m) => ({ ...m })),
       rooms: this.snapshot.rooms.map((r) => ({ ...r })),
+      ...(this.snapshot.error ? { error: this.snapshot.error } : {}),
     });
   }
 
   dispose(): void {
     window.clearInterval(this.timer);
+    window.clearTimeout(this.retry);
+    this.closeLink();
     if (this.token) void this.request('leave', this.token, { room_id: this.roomId });
     this.token = null;
   }

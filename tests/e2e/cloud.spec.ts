@@ -15,6 +15,10 @@ async function mockSupabase(page: Page, row: { data?: unknown; revision: number 
       return json({ access_token: 'test', refresh_token: 'test', token_type: 'bearer', expires_in: 3600, user });
     }
     if (url.pathname.startsWith('/auth/v1/logout')) return json({});
+    if (url.pathname === '/auth/v1/user' && request.method() === 'PUT') {
+      const body = request.postDataJSON() as { data: Record<string, unknown> };
+      return json({ ...user, user_metadata: body.data });
+    }
     if (url.pathname === '/rest/v1/saves') {
       if (request.method() === 'GET') return json(row.data ? [{ data: row.data, revision: row.revision }] : []);
       const body = request.postDataJSON() as { data: unknown; revision: number };
@@ -38,6 +42,10 @@ test('sign in, save, and get the same progress back after a reload', async ({ pa
   await page.fill('#account-form [name="password"]', 'secret123');
   await page.click('#account-form [value="in"]');
   await expect(page.locator('#account-signed')).toBeVisible();
+  await expect(page.locator('#name-form input')).toHaveValue('Người chơi 000a');
+  await page.fill('#name-form input', 'Hiệp Sĩ');
+  await page.click('#name-form button');
+  await expect(page.locator('#account-message')).toContainText('Đã đổi tên');
   await page.click('#btn-account-close');
 
   await page.click('#btn-start');

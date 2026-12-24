@@ -10,6 +10,18 @@
     <main id="app" data-touch-active="false" data-phase="menu">
       <div id="game-stage"></div>
       <div id="ui-root">
+        <!-- First in the layer order: the joystick area must never cover the HUD or a panel. -->
+        <div id="touch-controls" class="touch-controls">
+          <div id="move-zone" aria-hidden="true"></div>
+          <div id="stick" aria-label="Cần điều khiển"><div id="stick-knob"></div></div>
+          <div class="touch-buttons">
+            <button type="button" id="btn-interact" data-icon="hand" aria-label="Nhặt"></button>
+            <button type="button" id="btn-run" aria-pressed="false" data-icon="run" aria-label="Chạy"></button>
+            <button type="button" id="btn-jump" data-icon="jump" aria-label="Nhảy"></button>
+            <button type="button" id="btn-sit" aria-label="Ngồi"></button>
+            <button type="button" id="btn-attack" aria-label="Đánh"></button>
+          </div>
+        </div>
         <div id="hud" hidden>
           <div id="runtime-stats" class="runtime-stats panel" hidden>
             <span>FPS <b id="stat-fps">0</b></span>
@@ -31,14 +43,25 @@
             <div class="menu-row">
               <button id="btn-inventory" type="button" class="icon-btn" data-icon="bag" aria-label="Túi đồ" title="Túi đồ (I)"></button>
               <button id="btn-character" type="button" class="icon-btn" data-icon="person" aria-label="Nhân vật" title="Nhân vật (Tab)"><i id="points-badge" hidden></i></button>
-              <button id="btn-multiplayer" type="button" class="icon-btn" data-icon="person" aria-label="Multiplayer" title="Multiplayer"></button>
+              <button id="btn-multiplayer" type="button" class="icon-btn" data-icon="door" aria-label="Phòng chơi" title="Phòng chơi"></button>
               <button id="btn-map" type="button" class="icon-btn" data-icon="map" aria-label="Bản đồ" title="Bản đồ (M)"></button>
               <button id="btn-pause" type="button" class="icon-btn" data-icon="pause" aria-label="Tạm dừng" title="Tạm dừng (Esc)"></button>
             </div>
             <div class="map-col">
               <canvas id="minimap" width="150" height="150" aria-label="Bản đồ nhỏ"></canvas>
               <span class="panel clock"><span id="clock-icon"></span><b id="hud-clock">09:00</b></span>
+              <p id="hud-quest" class="panel" hidden></p>
             </div>
+          </div>
+          <div id="chat" hidden>
+            <button id="chat-open" type="button" disabled>Đăng nhập để trò chuyện</button>
+            <form id="chat-form" hidden autocomplete="off">
+              <input id="chat-input" type="text" maxlength="200" placeholder="Nhắn cho mọi người…" aria-label="Tin nhắn" enterkeyhint="send" />
+              <button type="submit" class="primary-btn">Gửi</button>
+              <button id="chat-close" type="button" class="icon-btn" data-icon="cross" aria-label="Đóng chat"></button>
+              <p id="chat-error" role="status"></p>
+            </form>
+            <ul id="chat-log" aria-live="polite"></ul>
           </div>
           <div id="toasts" aria-live="polite"></div>
           <div class="action-info"><p id="hud-craft" class="panel" hidden></p><p id="hud-prompt"></p></div>
@@ -67,6 +90,10 @@
               <button type="submit" name="mode" value="in" class="primary-btn">Đăng nhập</button>
               <button type="submit" name="mode" value="up" class="secondary-btn">Tạo tài khoản</button>
             </div>
+          </form>
+          <form id="name-form" hidden>
+            <label>Tên người chơi <input type="text" name="player" maxlength="24" autocomplete="nickname" required /></label>
+            <div class="actions"><button type="submit" class="secondary-btn">Đổi tên</button></div>
           </form>
           <div id="account-signed" class="actions" hidden>
             <button id="btn-save-now" type="button" class="primary-btn">Lưu ngay</button>
@@ -123,52 +150,16 @@
         <section id="screen-multiplayer" class="overlay-card modal wide" hidden>
           <div class="close-x"><button id="btn-multiplayer-close" type="button" class="icon-btn" data-icon="cross" aria-label="Đóng" title="Đóng"></button></div>
           <p class="eyebrow">Server xác thực</p>
-          <h2>Multiplayer</h2>
+          <h2>Phòng chơi</h2>
           <p id="multiplayer-status" class="subtitle">Chưa kết nối</p>
           <div class="multiplayer-grid">
-            <div class="multiplayer-card">
-              <h3>Chat phòng</h3>
-              <div id="chat-messages" class="chat-messages"></div>
-              <form id="chat-form" class="inline-form">
-                <input id="chat-input" maxlength="500" placeholder="Nhập tin nhắn…" />
-                <button type="submit" class="primary-btn">Gửi</button>
-              </form>
-            </div>
-            <div class="multiplayer-card">
-              <h3>Party</h3>
-              <div id="party-members" class="member-list"></div>
-              <input id="party-name" placeholder="Tên party" />
-              <button type="button" class="secondary-btn" data-multi="party-create">Tạo party</button>
-              <input id="party-id" placeholder="Party ID" />
-              <input id="party-user" placeholder="User ID để mời" />
-              <div class="actions">
-                <button type="button" class="secondary-btn" data-multi="party-invite">Mời</button>
-                <button type="button" class="secondary-btn" data-multi="party-accept">Chấp nhận</button>
-                <button type="button" class="secondary-btn" data-multi="party-leave">Rời</button>
-                <button type="button" class="secondary-btn" data-multi="party-state">Tải member</button>
-              </div>
-            </div>
-            <div class="multiplayer-card">
-              <h3>Guild</h3>
-              <div id="guild-members" class="member-list"></div>
-              <input id="guild-name" placeholder="Tên guild" />
-              <button type="button" class="secondary-btn" data-multi="guild-create">Tạo guild</button>
-              <input id="guild-id" placeholder="Guild ID" />
-              <input id="guild-user" placeholder="User ID để mời" />
-              <div class="actions">
-                <button type="button" class="secondary-btn" data-multi="guild-invite">Mời</button>
-                <button type="button" class="secondary-btn" data-multi="guild-accept">Chấp nhận</button>
-                <button type="button" class="secondary-btn" data-multi="guild-leave">Rời</button>
-                <button type="button" class="secondary-btn" data-multi="guild-state">Tải member</button>
-              </div>
-            </div>
             <div class="multiplayer-card">
               <h3>Phòng</h3>
               <div id="room-list" class="room-list"></div>
               <input id="room-id" placeholder="Room ID" value="world" />
               <div class="actions">
                 <button type="button" class="secondary-btn" data-multi="room-create">Tạo phòng</button>
-                <button type="button" class="secondary-btn" data-multi="refresh">Tải phòng/chat</button>
+                <button type="button" class="secondary-btn" data-multi="refresh">Tải phòng</button>
               </div>
             </div>
           </div>
@@ -210,17 +201,6 @@
           <div class="actions"><button id="btn-custom-settings-close" type="button" class="primary-btn">Lưu và đóng</button></div>
         </section>
 
-        <div id="touch-controls" class="touch-controls">
-          <div id="move-zone" aria-hidden="true"></div>
-          <div id="stick" aria-label="Cần điều khiển"><div id="stick-knob"></div></div>
-          <div class="touch-buttons">
-            <button type="button" id="btn-interact" data-icon="hand" aria-label="Nhặt"></button>
-            <button type="button" id="btn-run" aria-pressed="false" data-icon="run" aria-label="Chạy"></button>
-            <button type="button" id="btn-jump" data-icon="jump" aria-label="Nhảy"></button>
-            <button type="button" id="btn-sit" aria-label="Ngồi"></button>
-            <button type="button" id="btn-attack" aria-label="Đánh"></button>
-          </div>
-        </div>
       </div>
     </main>
     <script type="module" src="/src/main.ts"></script>

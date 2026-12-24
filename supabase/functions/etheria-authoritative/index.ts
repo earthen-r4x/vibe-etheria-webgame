@@ -24,6 +24,11 @@ const serviceClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
 
+// Kept between requests so the public signing key is fetched once, not every time.
+const authClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+
 function responseHeaders(req: Request): Headers {
   const headers = new Headers({
     "Content-Type": "application/json; charset=utf-8",
@@ -126,14 +131,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) return fail(req, 401, "UNAUTHORIZED", "JWT không hợp lệ hoặc đã hết hạn");
   const token = match[1].trim();
-  const authClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-  const { data: authData, error: authError } = await authClient.auth.getUser(token);
-  if (authError || !authData.user) {
+  // With asymmetric signing keys this is checked here, without asking the Auth server.
+  const { data: authData, error: authError } = await authClient.auth.getClaims(token);
+  const userId = authData?.claims?.sub;
+  if (authError || !userId) {
     return fail(req, 401, "UNAUTHORIZED", "JWT không hợp lệ hoặc đã hết hạn");
   }
-  const userId = authData.user.id;
 
   let rawBody: string;
   try {
@@ -219,15 +222,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!allowedKeys(body, ["action", "room_id"]) || !validRoom(body.room_id)) {
         return fail(req, 400, "INVALID_PAYLOAD", "room_id không hợp lệ", action);
       }
-      const { data: membership, error: membershipError } = await serviceClient.from("etheria_players")
-        .select("user_id").eq("user_id", userId).eq("room_id", body.room_id).maybeSingle();
-      if (membershipError) return fail(req, 500, "INTERNAL_ERROR", "Không thể đọc trạng thái phòng", action);
-      if (!membership) return fail(req, 403, "NOT_IN_ROOM", "Người chơi không ở trong phòng này", action);
+      // One query answers both "am I in this room?" and "who else is?".
       const { data, error } = await serviceClient.from("etheria_players")
         .select("user_id,room_id,name,x,z,facing,hp,stamina,updated_at")
-        .eq("room_id", body.room_id).order("updated_at", { ascending: true }).limit(100);
+        .eq("room_id", body.room_id).order("updated_at", { ascending: false }).limit(100);
       if (error) return fail(req, 500, "INTERNAL_ERROR", "Không thể đọc trạng thái phòng", action);
-      return json(req, 200, { ok: true, action, serverTime, data: { players: data ?? [] } });
+      if (!data?.some((p) => p.user_id === userId)) {
+        return fail(req, 403, "NOT_IN_ROOM", "Người chơi không ở trong phòng này", action);
+      }
+      return json(req, 200, { ok: true, action, serverTime, data: { players: data } });
     }
 
     if (action === "leave") {
@@ -271,87 +274,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .order("created_at", { ascending: false }).limit(100);
       if (error) return fail(req, 500, "INTERNAL_ERROR", "Không thể đọc chat", action);
       return json(req, 200, { ok: true, action, serverTime, data: { messages: data ?? [] } });
-    }
-
-    if (action === "party_create") {
-      if (!allowedKeys(body, ["action", "room_id", "name"]) || !validRoom(body.room_id) ||
-        !validName(body.name)) {
-        return fail(req, 400, "INVALID_PAYLOAD", "Thông tin party không hợp lệ", action);
-      }
-      const { data: party, error } = await serviceClient.from("etheria_parties").insert({
-        room_id: body.room_id, owner_id: userId, name: body.name.trim(),
-      }).select("id,name,room_id").single();
-      if (error || !party) return fail(req, 500, "INTERNAL_ERROR", "Không thể tạo party", action);
-      await serviceClient.from("etheria_party_members").insert({
-        party_id: party.id, user_id: userId, role: "owner",
-      });
-      return json(req, 200, { ok: true, action, serverTime, data: { party } });
-    }
-
-    if (["party_invite", "party_accept", "party_leave", "party_state"].includes(action)) {
-      if (!allowedKeys(body, ["action", "party_id", "user_id"]) ||
-        typeof body.party_id !== "string" || !validUuid(body.party_id)) {
-        return fail(req, 400, "INVALID_PAYLOAD", "party_id không hợp lệ", action);
-      }
-      if (action === "party_invite") {
-        if (!validUuid(body.user_id)) return fail(req, 400, "INVALID_PAYLOAD", "user_id không hợp lệ", action);
-        const { data: party } = await serviceClient.from("etheria_parties").select("owner_id")
-          .eq("id", body.party_id).maybeSingle();
-        if (!party || party.owner_id !== userId) return fail(req, 403, "FORBIDDEN", "Không có quyền mời", action);
-        await serviceClient.from("etheria_party_members").upsert({
-          party_id: body.party_id, user_id: body.user_id, role: "invited",
-        });
-      } else if (action === "party_accept") {
-        await serviceClient.from("etheria_party_members").update({ role: "member" })
-          .eq("party_id", body.party_id).eq("user_id", userId).eq("role", "invited");
-      } else if (action === "party_leave") {
-        await serviceClient.from("etheria_party_members").delete()
-          .eq("party_id", body.party_id).eq("user_id", userId);
-      }
-      const { data: members, error } = await serviceClient.from("etheria_party_members")
-        .select("user_id,role").eq("party_id", body.party_id);
-      if (error) return fail(req, 500, "INTERNAL_ERROR", "Không thể đọc party", action);
-      return json(req, 200, { ok: true, action, serverTime, data: { members: members ?? [] } });
-    }
-
-    if (action === "guild_create") {
-      if (!allowedKeys(body, ["action", "name"]) || !validName(body.name)) {
-        return fail(req, 400, "INVALID_PAYLOAD", "Tên guild không hợp lệ", action);
-      }
-      const { data: guild, error } = await serviceClient.from("etheria_guilds").insert({
-        owner_id: userId, name: body.name.trim(),
-      }).select("id,name").single();
-      if (error || !guild) return fail(req, 409, "GUILD_EXISTS", "Không thể tạo guild", action);
-      await serviceClient.from("etheria_guild_members").insert({
-        guild_id: guild.id, user_id: userId, role: "owner",
-      });
-      return json(req, 200, { ok: true, action, serverTime, data: { guild } });
-    }
-
-    if (["guild_invite", "guild_accept", "guild_leave", "guild_state"].includes(action)) {
-      if (!allowedKeys(body, ["action", "guild_id", "user_id"]) ||
-        typeof body.guild_id !== "string" || !validUuid(body.guild_id)) {
-        return fail(req, 400, "INVALID_PAYLOAD", "guild_id không hợp lệ", action);
-      }
-      if (action === "guild_invite") {
-        if (!validUuid(body.user_id)) return fail(req, 400, "INVALID_PAYLOAD", "user_id không hợp lệ", action);
-        const { data: guild } = await serviceClient.from("etheria_guilds").select("owner_id")
-          .eq("id", body.guild_id).maybeSingle();
-        if (!guild || guild.owner_id !== userId) return fail(req, 403, "FORBIDDEN", "Không có quyền mời", action);
-        await serviceClient.from("etheria_guild_members").upsert({
-          guild_id: body.guild_id, user_id: body.user_id, role: "invited",
-        });
-      } else if (action === "guild_accept") {
-        await serviceClient.from("etheria_guild_members").update({ role: "member" })
-          .eq("guild_id", body.guild_id).eq("user_id", userId).eq("role", "invited");
-      } else if (action === "guild_leave") {
-        await serviceClient.from("etheria_guild_members").delete()
-          .eq("guild_id", body.guild_id).eq("user_id", userId);
-      }
-      const { data: members, error } = await serviceClient.from("etheria_guild_members")
-        .select("user_id,role").eq("guild_id", body.guild_id);
-      if (error) return fail(req, 500, "INTERNAL_ERROR", "Không thể đọc guild", action);
-      return json(req, 200, { ok: true, action, serverTime, data: { members: members ?? [] } });
     }
 
     if (action === "entity_upsert" || action === "entity_state") {

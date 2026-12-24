@@ -27,6 +27,12 @@ export class AccountPanel {
       void (up ? cloud.signUp(email, password.value) : cloud.signIn(email, password.value))
         .then(() => (password.value = ''));
     });
+    on(byId('name-form'), 'submit', (e) => {
+      e.preventDefault();
+      const input = (e.currentTarget as HTMLFormElement).elements.namedItem('player') as HTMLInputElement;
+      void cloud.rename(input.value);
+      input.blur();
+    });
     on(document, 'visibilitychange', () => document.hidden && void cloud.save());
     this.cleanups.push(bus.on('phase:changed', (phase) => {
       if (phase !== 'playing') void cloud.save();
@@ -38,7 +44,10 @@ export class AccountPanel {
   }
 
   private sync(): void {
-    const { email, busy, message } = this.cloud.state;
+    const { email, name, busy, message } = this.cloud.state;
+    byId('name-form').hidden = !email;
+    const player = byId<HTMLFormElement>('name-form').elements.namedItem('player') as HTMLInputElement;
+    if (document.activeElement !== player) player.value = name;
     byId('account-form').hidden = !!email;
     byId('account-signed').hidden = !email;
     byId('btn-account').textContent = email ? 'Tài khoản' : 'Đăng nhập';
