@@ -1,3 +1,4 @@
+import { structureKey, type RoomWorld, type WorldOps } from './roomWorld';
 import { Bag, type Slot } from './bag';
 import {
   createStructure, DISMANTLE_HITS, facingStructure, itemForStructure, MAX_STRUCTURES, snapPlacement,
@@ -49,6 +50,8 @@ export class GameSimulation {
   private structures: Structure[] = [];
   private nextStructureId = 1;
   private readonly depleted = new Map<number, number>();
+  /** Our own buildings and felled trees, set aside while in a room's shared world. */
+  private personal: RoomWorld | null = null;
   private readonly nodeHits = new Map<number, number>();
   private crafting: GameSnapshot['crafting'] = null;
   private selected = 0;
@@ -95,6 +98,7 @@ export class GameSimulation {
     this.bag.clear();
     this.progression = createProgression();
     this.structures = [];
+    this.personal = null;
     this.droppedItems = [];
     this.remotePlayers = [];
     this.grave = null;
@@ -177,11 +181,7 @@ export class GameSimulation {
       slots: this.bag.slots.map((s) => (s ? { ...s } : null)),
       equipment: { ...this.bag.equipment },
       progression: structuredClone(this.progression),
-      structures: this.structures.map((s) => ({
-        kind: s.kind, x: s.x, y: s.y, z: s.z, rotation: s.rotation, hp: s.hp, open: s.open,
-        life: Number.isFinite(s.life) ? s.life : -1,
-      })),
-      depleted: [...this.depleted],
+      ...(this.personal ?? this.sharedWorld()),
       crafting: this.crafting ? { id: this.crafting.id, remaining: this.crafting.remaining } : null,
       grave: this.grave ? {
         x: this.grave.x, z: this.grave.z,
@@ -198,6 +198,7 @@ export class GameSimulation {
   /** Replace the current game with a parsed save (see parseSave). */
   loadSave(data: SaveData): void {
     const phase = this.phase;
+    const room = this.personal ? this.sharedWorld() : null;
     this.init();
     this.bag.slots = data.slots.map((s) => (s ? { ...s } : null));
     this.bag.equipment = { ...data.equipment };
@@ -243,8 +244,65 @@ export class GameSimulation {
         this.depleted.set(id, left);
       }
     }
+    if (room) this.enterRoomWorld(room);
     this.setPhase(phase === 'menu' ? 'menu' : 'paused');
     this.emit();
+  }
+
+  sharedWorld(): RoomWorld {
+    return {
+      structures: this.structures.map((s) => ({
+        kind: s.kind, x: s.x, y: s.y, z: s.z, rotation: s.rotation, hp: s.hp, open: s.open,
+        life: Number.isFinite(s.life) ? s.life : -1,
+      })),
+      depleted: [...this.depleted],
+    };
+  }
+
+  /** Show a room's world; our own is kept for saving and for when we leave. */
+  enterRoomWorld(world: RoomWorld): void {
+    this.personal ??= this.sharedWorld();
+    this.place(world);
+  }
+
+  leaveRoomWorld(): void {
+    if (!this.personal) return;
+    this.place(this.personal);
+    this.personal = null;
+  }
+
+  /** What someone else in the room just built, broke or harvested. */
+  changeRoomWorld(ops: WorldOps): void {
+    if (!this.personal) return;
+    const removed = new Set(ops.remove);
+    this.structures = this.structures.filter((s) => !removed.has(structureKey(s)));
+    for (const put of ops.put) {
+      const have = this.structures.find((s) => structureKey(s) === structureKey(put));
+      if (have) Object.assign(have, { hp: put.hp, open: put.open });
+      else this.structures.push({ ...restoreStructure(put, this.nextStructureId++), y: heightAt(put.x, put.z, this.seed) });
+    }
+    for (const [id, left] of ops.gone) this.markGone(id, left);
+    this.emit();
+  }
+
+  private place(world: RoomWorld): void {
+    this.structures = world.structures.map((s) => ({
+      ...restoreStructure(s, this.nextStructureId++), y: heightAt(s.x, s.z, this.seed),
+    }));
+    for (const id of this.depleted.keys()) {
+      const prop = this.props.props[id];
+      if (prop) prop.gone = false;
+    }
+    this.depleted.clear();
+    for (const [id, left] of world.depleted) this.markGone(id, left);
+    this.emit();
+  }
+
+  private markGone(id: number, left: number): void {
+    const prop = this.props.props[id];
+    if (!prop) return;
+    prop.gone = true;
+    this.depleted.set(id, left);
   }
 
   damage(amount: number): void {

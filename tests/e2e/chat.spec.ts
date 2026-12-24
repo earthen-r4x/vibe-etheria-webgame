@@ -25,7 +25,8 @@ async function mockServer(page: Page, sent: string[], actions: string[] = []) {
       // Newest first, like the real server.
       const messages = [...sent].reverse().map((message, i) => ({ id: `m${i}`, user_id: user.id, name: 'Tôi', message, created_at: '' }))
         .concat({ id: 'first', user_id: 'b', name: 'Minh', message: 'chào <img src=x>', created_at: '' });
-      return json({ ok: true, data: body.action === 'join' ? { player: me } : { players: [me], messages } });
+      const rooms = ['ccc', 'ccc', 'ngu123', 'ccc'].map((room_id, i) => ({ id: `r${i}`, room_id, status: 'open', created_at: '' }));
+      return json({ ok: true, data: body.action === 'join' ? { player: me } : { players: [me], messages, rooms } });
     }
     return route.abort();
   });
@@ -97,4 +98,21 @@ test('quitting to the title screen leaves the room, playing again rejoins', asyn
   const joins = actions.filter((a) => a === 'join').length;
   await page.click('#btn-start');
   await expect.poll(() => actions.filter((a) => a === 'join').length).toBeGreaterThan(joins);
+});
+
+test('rooms are listed once, show where you are, and can be switched', async ({ page }) => {
+  const actions: string[] = [];
+  await mockServer(page, [], actions);
+  await signInAndPlay(page);
+  await page.click('#btn-multiplayer');
+  const list = page.locator('#room-list button');
+  await expect(list).toHaveCount(3);
+  await expect(page.locator('#room-list [aria-current] span')).toHaveText('world');
+  await page.click('#room-list [data-room="ccc"]');
+  await expect(page.locator('#room-list [aria-current] span')).toHaveText('ccc');
+  await page.fill('#room-id', 'ccc');
+  await page.click('[data-multi="room-create"]');
+  await expect(page.locator('#room-id')).toHaveValue('');
+  expect(actions).not.toContain('room_create');
+  await page.screenshot({ path: 'test-results/rooms.png' });
 });

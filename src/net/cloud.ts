@@ -15,13 +15,24 @@ export function cloudConfig(): CloudConfig | null {
   const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
   const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
   const serverUrl = import.meta.env.VITE_ETHERIA_SERVER_URL as string | undefined;
-  return url && key && !key.startsWith('sb_secret_')
-    ? {
-      url,
-      key,
-      serverUrl: serverUrl || 'https://irfzvojtefigtwtoawjy.supabase.co/functions/v1/etheria-authoritative?forceFunctionRegion=ap-southeast-1',
+  if (!url || !key || key.startsWith('sb_secret_')) return null;
+  const resolvedServerUrl = serverUrl
+    || 'https://irfzvojtefigtwtoawjy.supabase.co/functions/v1/etheria-authoritative?forceFunctionRegion=ap-southeast-1';
+  try {
+    // Auth and the authoritative API must point at the same Supabase project.
+    // A mismatch creates separate player databases, making rooms appear empty
+    // or inconsistent across builds/devices.
+    const authProject = new URL(url).hostname;
+    const serverProject = new URL(resolvedServerUrl).hostname;
+    if (authProject !== serverProject) {
+      console.error('[Etheria] Supabase project mismatch:', { authProject, serverProject });
+      return null;
     }
-    : null;
+  } catch {
+    console.error('[Etheria] Invalid Supabase URL configuration');
+    return null;
+  }
+  return { url, key, serverUrl: resolvedServerUrl };
 }
 
 export interface CloudState {
