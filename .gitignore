@@ -13,6 +13,8 @@ logs/
 npm-debug.log*
 .DS_Store
 Thumbs.db
+desktop.ini
+Desktop.ini
 
 # Test artifacts
 test-results/
