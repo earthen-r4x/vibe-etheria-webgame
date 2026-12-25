@@ -306,12 +306,12 @@ export class GameSimulation {
     this.emit();
   }
 
-  /** Pull the shared clock forward when a room snapshot reports a newer time. */
+  /** Snap tightly to the shared clock from DB (threshold ~3 game-minutes). */
   syncClockFrom(clock: WorldClock): void {
     const { timeOfDay, day } = resolveClock(clock);
     const diff = Math.abs(timeOfDay - this.timeOfDay);
     const wrapped = Math.min(diff, 24 - diff);
-    if (wrapped > 0.25 || day !== this.day) {
+    if (wrapped > 0.05 || day !== this.day) {
       this.timeOfDay = timeOfDay;
       this.day = day;
       this.weather = weatherAt(this.seed, this.day * 24 + this.timeOfDay);
@@ -320,7 +320,6 @@ export class GameSimulation {
   }
 
   syncRainFrom(rainIntensity: number): void {
-    // Only snap when the difference is noticeable; avoids jitter from small drifts.
     if (Math.abs(this.rainIntensity - rainIntensity) > 0.1) {
       this.rainIntensity = Math.max(0, Math.min(1, rainIntensity));
     }
