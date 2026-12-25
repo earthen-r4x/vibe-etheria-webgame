@@ -160,3 +160,20 @@ RPG sinh tồn 3D góc nhìn thứ ba. Engine: Three.js (WebGL2). Đích: Netlif
 - **Chat**: thanh chat trên màn hình chơi, mở bằng Enter hoặc chạm; khi gõ không điều khiển nhân vật. Bỏ tổ đội và bang hội.
 - **Máu**: client giữ máu/thể lực; chỉ áp phần máu máy chủ trừ do PvP.
 - **Âm mưa**: chỉ phát khi trời đang mưa (thay cho quy tắc phát liên tục ở Slice 9).
+
+## Tỉ lệ giao diện
+
+- `uiScale` 0.7–1.4 (mặc định 1), áp dụng bằng CSS `zoom` cho `#ui-root`; phóng to bị giới hạn ở `max(1, cạnh ngắn / 340)`.
+
+## Hiện diện và hoạt ảnh
+
+- Chỉ ở trong phòng khi đã vào thế giới; về menu/đóng trang gửi `leave` (keepalive). AFK 10 phút: về menu.
+- Heartbeat `move` mỗi 20 giây; client ẩn người có `updated_at` cũ hơn 90 giây.
+- Broadcast kèm `pose` (motion, sitting, y, đòn đánh/lăn/bị đau, đồ cầm, trang bị), được kiểm tra khi nhận.
+- Chat hiển thị 30 giây.
+
+
+## Thế giới của phòng
+
+- Phòng khác `world`: `{structures, depleted}` lưu ở `etheria_world_entities` id `w:<room>`, thay đổi gửi qua kênh Broadcast; đọc lại mỗi 5 giây.
+- Thế giới cá nhân được cất riêng khi ở trong phòng và là thứ được lưu vào save.

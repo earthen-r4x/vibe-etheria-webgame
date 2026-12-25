@@ -34,6 +34,14 @@ export const PRESETS: Record<PresetName,
   },
 };
 
+/**
+ * A small screen cannot hold a much larger interface without controls covering each
+ * other, so enlarging is limited by its shorter side. Shrinking is never limited.
+ */
+export function fitUiScale(wanted: number, width: number, height: number): number {
+  return Math.min(wanted, Math.max(1, Math.min(width, height) / 340));
+}
+
 export function detectQuality(device: { touch: boolean; cores: number }): QualityName {
   if (device.touch) return device.cores >= 8 ? 'medium' : 'low';
   return device.cores >= 8 ? 'high' : 'medium';
@@ -50,6 +58,7 @@ export function loadSettings(storage: SafeStorage, fallback: QualityName): Setti
       shadowQuality: 'medium', textureQuality: 'medium', antialias: true, grassDensity: 0.65,
       postProcessing: false, fpsLimit: 0, sensitivity: 1, invertY: false, fov: 60,
       showRuntimeStats: true,
+      uiScale: 1,
       controls: { ...DEFAULT_CONTROL_BINDINGS },
     },
     fallback,
@@ -74,6 +83,7 @@ export function loadSettings(storage: SafeStorage, fallback: QualityName): Setti
     shadowQuality: ['off', 'low', 'medium', 'high'].includes(shadowQuality) ? shadowQuality : 'medium',
     textureQuality: ['low', 'medium', 'high'].includes(textureQuality) ? textureQuality : 'medium',
     grassDensity: Math.min(1, Math.max(0.2, merged.grassDensity)),
+    uiScale: Math.min(1.4, Math.max(0.7, Number(merged.uiScale) || 1)),
     controls,
   };
 }

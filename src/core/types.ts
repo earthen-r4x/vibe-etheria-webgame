@@ -137,6 +137,21 @@ export interface RemotePlayer {
   facing: number;
   hp: number;
   stamina: number;
+  /** What the player is doing, when they have told us directly. */
+  pose?: RemotePose;
+}
+
+export interface RemotePose {
+  /** When it arrived (performance.now), so action timers can run on. */
+  at: number;
+  y: number;
+  motion: Locomotion;
+  sitting: boolean;
+  attack: number;
+  dodge: number;
+  hurt: number;
+  held: ItemId | null;
+  equipment: Equipment;
 }
 
 export interface MultiplayerMessage {
@@ -159,6 +174,8 @@ export interface MultiplayerSnapshot {
   players: RemotePlayer[];
   chat: MultiplayerMessage[];
   rooms: MultiplayerRoom[];
+  /** The room we are in, or will be in once connected. */
+  roomId?: string;
   /** Why the game server could not be joined. */
   error?: string;
 }
@@ -265,6 +282,8 @@ export type ControlBindings = Record<ControlAction, string>;
 export interface Settings {
   quality: QualityName;
   resolutionScale: number;
+  /** Size of the HUD, menus and touch controls; 1 is the designed size. */
+  uiScale: number;
   viewDistance: number;
   bloom: boolean;
   shadows: boolean;

@@ -9,11 +9,15 @@ export class RemotePlayers {
   private readonly labels = new Map<string, { text: string; sprite: THREE.Sprite }>();
 
   private last = performance.now();
+  private time = 0;
+  private readonly strides = new Map<string, number>();
 
   update(players: readonly RemotePlayer[], seed: number): void {
     const now = performance.now();
     // Glide toward the newest position instead of jumping to it.
-    const blend = 1 - Math.exp(-Math.min(now - this.last, 250) / 70);
+    const dt = Math.min(now - this.last, 250) / 1000;
+    const blend = 1 - Math.exp(-dt / 0.07);
+    this.time += dt;
     this.last = now;
     const active = new Set(players.map((p) => p.id));
     for (const [id, character] of this.models) {
@@ -22,13 +26,13 @@ export class RemotePlayers {
       character.dispose();
       this.unlabel(id);
       this.models.delete(id);
+      this.strides.delete(id);
     }
     for (const player of players) {
       let character = this.models.get(player.id);
       const isNew = !character;
       if (!character) {
         character = new Character();
-        character.dress({ head: null, body: null, legs: null, feet: null, back: null }, null);
         this.models.set(player.id, character);
         this.root.add(character.root);
       }
@@ -39,7 +43,22 @@ export class RemotePlayers {
       const step = snap ? 1 : blend;
       const x = position.x + (player.x - position.x) * step;
       const z = position.z + (player.z - position.z) * step;
-      position.set(x, heightAt(x, z, seed), z);
+      const ground = heightAt(x, z, seed);
+      const pose = player.pose;
+      const walked = snap ? 0 : Math.hypot(x - position.x, z - position.z);
+      const y = pose ? position.y + (Math.max(pose.y, ground - 2) - position.y) * step : ground;
+      position.set(x, y, z);
+      const stride = (this.strides.get(player.id) ?? 0) + walked;
+      this.strides.set(player.id, stride);
+      // Without word from the player, their speed says whether they walk or run.
+      const speed = walked / Math.max(dt, 0.001);
+      const motion = pose?.motion ?? (speed > 5 ? 'run' : speed > 0.5 ? 'walk' : 'idle');
+      // Action timers run on between messages.
+      const left = (timer: number): number => Math.max(0, timer - (now - (pose?.at ?? now)) / 1000);
+      character.dress(pose?.equipment ?? { head: null, body: null, legs: null, feet: null, back: null }, pose?.held ?? null);
+      character.animate({
+        motion, stride, attackTimer: left(pose?.attack ?? 0), dodgeTimer: left(pose?.dodge ?? 0), hurtTimer: left(pose?.hurt ?? 0),
+      }, this.time, dt || 1 / 60, pose?.sitting);
       const turn = Math.atan2(Math.sin(player.facing - rotation.y), Math.cos(player.facing - rotation.y));
       rotation.y += turn * step;
     }

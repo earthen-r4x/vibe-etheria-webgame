@@ -163,3 +163,22 @@ Còn tồn tại: chưa thử với máy chủ Supabase thật; đồ đạc và
 - [x] Đặt và đổi tên người chơi trong bảng Tài khoản
 
 Còn tồn tại: kênh Broadcast công khai, mới dùng để hiển thị; chưa thử Realtime trên máy chủ thật.
+
+
+## Phase 15 — Tỉ lệ giao diện (2026-12-24)
+- [x] Cài đặt → Tỉ lệ giao diện 70–140% cho HUD, bảng và nút cảm ứng; được lưu lại
+- [x] Màn hình nhỏ tự giới hạn mức phóng to để các nút không đè nhau
+
+
+## Phase 16 — Rời phòng, đồng bộ hoạt ảnh, chat (2026-12-24)
+- [x] Về menu, đóng trang hoặc AFK 10 phút thì rời phòng; người im lặng quá 90 giây (mất mạng, tắt máy) bị ẩn
+- [x] Đồng bộ đi/chạy/nhảy/bơi/lăn/đánh/ngồi, đồ cầm và trang bị của người khác
+- [x] Tin nhắn chat ẩn sau 30 giây (database vẫn giữ)
+
+
+## Phase 17 — Thế giới chung của phòng (2026-12-24)
+- [x] Phòng riêng dùng chung công trình và cây, đá đã khai thác; ban đầu lấy từ người mở phòng
+- [x] Khách không mất công trình của mình; rời phòng thì trở lại như cũ
+- [x] Nhận bản sửa chuyển phòng và kiểm tra cấu hình Supabase từ bản v11 của người dùng
+
+Còn tồn tại: phòng world không dùng chung; quái, rương, thời gian chưa đồng bộ; ai ở trong phòng cũng sửa được thế giới phòng.

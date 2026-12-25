@@ -1,3 +1,5 @@
+import { resolveClock, type WorldClock } from './daynight';
+import { structureKey, type RoomWorld, type WorldOps } from './roomWorld';
 import { Bag, type Slot } from './bag';
 import {
   createStructure, DISMANTLE_HITS, facingStructure, itemForStructure, MAX_STRUCTURES, snapPlacement,
@@ -38,6 +40,7 @@ export class GameSimulation {
   private phase: GamePhase = 'menu';
   private tick = 0;
   private timeOfDay = START_HOUR;
+  private rainIntensity = 0;
   private player!: PlayerState;
   private previous!: Vec3;
   private camera!: CameraState;
@@ -49,6 +52,8 @@ export class GameSimulation {
   private structures: Structure[] = [];
   private nextStructureId = 1;
   private readonly depleted = new Map<number, number>();
+  /** Our own buildings and felled trees, set aside while in a room's shared world. */
+  private personal: RoomWorld | null = null;
   private readonly nodeHits = new Map<number, number>();
   private crafting: GameSnapshot['crafting'] = null;
   private selected = 0;
@@ -95,6 +100,7 @@ export class GameSimulation {
     this.bag.clear();
     this.progression = createProgression();
     this.structures = [];
+    this.personal = null;
     this.droppedItems = [];
     this.remotePlayers = [];
     this.grave = null;
@@ -108,6 +114,7 @@ export class GameSimulation {
     }];
     this.questTracker = createQuestTracker();
     this.weather = weatherAt(this.seed, this.timeOfDay);
+    this.rainIntensity = this.weather.intensity;
     this.nextDropId = 1;
     this.depleted.clear();
     this.nodeHits.clear();
@@ -164,6 +171,10 @@ export class GameSimulation {
   exportSave(): SaveData {
     const p = this.player;
     const dead = p.hp <= 0;
+    // A save only stores structures and depleted nodes — never the network-only
+    // `clock` / `rainIntensity`, because `clock.at` is a live Date.now() stamp
+    // and would break round-trip equality in tests.
+    const world = this.personal ?? this.sharedWorld();
     return {
       version: SAVE_VERSION,
       seed: this.seed,
@@ -177,11 +188,8 @@ export class GameSimulation {
       slots: this.bag.slots.map((s) => (s ? { ...s } : null)),
       equipment: { ...this.bag.equipment },
       progression: structuredClone(this.progression),
-      structures: this.structures.map((s) => ({
-        kind: s.kind, x: s.x, y: s.y, z: s.z, rotation: s.rotation, hp: s.hp, open: s.open,
-        life: Number.isFinite(s.life) ? s.life : -1,
-      })),
-      depleted: [...this.depleted],
+      structures: world.structures.map((s) => ({ ...s })),
+      depleted: world.depleted.map(([id, at]) => [id, at] as [number, number]),
       crafting: this.crafting ? { id: this.crafting.id, remaining: this.crafting.remaining } : null,
       grave: this.grave ? {
         x: this.grave.x, z: this.grave.z,
@@ -198,6 +206,7 @@ export class GameSimulation {
   /** Replace the current game with a parsed save (see parseSave). */
   loadSave(data: SaveData): void {
     const phase = this.phase;
+    const room = this.personal ? this.sharedWorld() : null;
     this.init();
     this.bag.slots = data.slots.map((s) => (s ? { ...s } : null));
     this.bag.equipment = { ...data.equipment };
@@ -207,6 +216,7 @@ export class GameSimulation {
     this.timeOfDay = data.timeOfDay;
     this.day = data.day;
     this.weather = weatherAt(this.seed, this.day * 24 + this.timeOfDay);
+    this.rainIntensity = this.weather.intensity;
     this.survival = { ...data.survival };
     this.grave = data.grave ? {
       x: data.grave.x, y: heightAt(data.grave.x, data.grave.z, this.seed), z: data.grave.z,
@@ -243,8 +253,97 @@ export class GameSimulation {
         this.depleted.set(id, left);
       }
     }
+    if (room) this.enterRoomWorld(room);
     this.setPhase(phase === 'menu' ? 'menu' : 'paused');
     this.emit();
+  }
+
+  sharedWorld(): RoomWorld {
+    return {
+      structures: this.structures.map((s) => ({
+        kind: s.kind, x: s.x, y: s.y, z: s.z, rotation: s.rotation, hp: s.hp, open: s.open,
+        life: Number.isFinite(s.life) ? s.life : -1,
+      })),
+      depleted: [...this.depleted],
+      clock: { timeOfDay: this.timeOfDay, day: this.day, at: Date.now() },
+      rainIntensity: this.rainIntensity,
+    };
+  }
+
+  /** Show a room's world; our own is kept for saving and for when we leave. */
+  enterRoomWorld(world: RoomWorld): void {
+    this.personal ??= this.sharedWorld();
+    this.place(world);
+
+    if (world.clock) {
+      const { timeOfDay, day } = resolveClock(world.clock);
+      this.timeOfDay = timeOfDay;
+      this.day = day;
+    }
+    this.weather = weatherAt(this.seed, this.day * 24 + this.timeOfDay);
+    this.rainIntensity = typeof world.rainIntensity === 'number'
+      ? world.rainIntensity
+      : this.weather.intensity;
+  }
+
+  leaveRoomWorld(): void {
+    if (!this.personal) return;
+    this.place(this.personal);
+    this.personal = null;
+  }
+
+  /** What someone else in the room just built, broke or harvested. */
+  changeRoomWorld(ops: WorldOps): void {
+    if (!this.personal) return;
+    const removed = new Set(ops.remove);
+    this.structures = this.structures.filter((s) => !removed.has(structureKey(s)));
+    for (const put of ops.put) {
+      const have = this.structures.find((s) => structureKey(s) === structureKey(put));
+      if (have) Object.assign(have, { hp: put.hp, open: put.open });
+      else this.structures.push({ ...restoreStructure(put, this.nextStructureId++), y: heightAt(put.x, put.z, this.seed) });
+    }
+    for (const [id, left] of ops.gone) this.markGone(id, left);
+    this.emit();
+  }
+
+  /** Pull the shared clock forward when a room snapshot reports a newer time. */
+  syncClockFrom(clock: WorldClock): void {
+    const { timeOfDay, day } = resolveClock(clock);
+    const diff = Math.abs(timeOfDay - this.timeOfDay);
+    const wrapped = Math.min(diff, 24 - diff);
+    if (wrapped > 0.25 || day !== this.day) {
+      this.timeOfDay = timeOfDay;
+      this.day = day;
+      this.weather = weatherAt(this.seed, this.day * 24 + this.timeOfDay);
+      this.rainIntensity = this.weather.intensity;
+    }
+  }
+
+  syncRainFrom(rainIntensity: number): void {
+    // Only snap when the difference is noticeable; avoids jitter from small drifts.
+    if (Math.abs(this.rainIntensity - rainIntensity) > 0.1) {
+      this.rainIntensity = Math.max(0, Math.min(1, rainIntensity));
+    }
+  }
+
+  private place(world: RoomWorld): void {
+    this.structures = world.structures.map((s) => ({
+      ...restoreStructure(s, this.nextStructureId++), y: heightAt(s.x, s.z, this.seed),
+    }));
+    for (const id of this.depleted.keys()) {
+      const prop = this.props.props[id];
+      if (prop) prop.gone = false;
+    }
+    this.depleted.clear();
+    for (const [id, left] of world.depleted) this.markGone(id, left);
+    this.emit();
+  }
+
+  private markGone(id: number, left: number): void {
+    const prop = this.props.props[id];
+    if (!prop) return;
+    prop.gone = true;
+    this.depleted.set(id, left);
   }
 
   damage(amount: number): void {
@@ -331,6 +430,7 @@ export class GameSimulation {
     this.timeOfDay = advanceTimeOfDay(this.timeOfDay, dt);
     if (this.timeOfDay < before) this.day += 1;
     this.weather = weatherAt(this.seed, this.day * 24 + this.timeOfDay);
+    this.rainIntensity = this.weather.intensity;
     this.previous = { x: this.player.x, y: this.player.y, z: this.player.z };
     updateCamera(this.camera, input);
     if (input.select !== null) this.selected = input.select;
@@ -472,8 +572,8 @@ export class GameSimulation {
   }
 
   /** A fresher position for another player than the last server answer. */
-  moveRemote(id: string, x: number, z: number, facing: number): void {
-    this.remotePlayers = this.remotePlayers.map((p) => (p.id === id ? { ...p, x, z, facing } : p));
+  moveRemote(id: string, x: number, z: number, facing: number, pose?: RemotePlayer['pose']): void {
+    this.remotePlayers = this.remotePlayers.map((p) => (p.id === id ? { ...p, x, z, facing, pose } : p));
   }
 
   /** Turn toward what is about to be struck, and let alert creatures dodge. */

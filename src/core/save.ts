@@ -74,6 +74,32 @@ function parseQuestTracker(v: unknown): QuestTrackerState {
   return tracker;
 }
 
+export function parseStructures(raw: unknown): SaveData['structures'] {
+  const edge = WORLD_HALF - 3;
+  const structures: SaveData['structures'] = [];
+  for (const entry of array(raw).slice(0, MAX_STRUCTURES)) {
+    const s = object(entry);
+    if (typeof s.kind !== 'string' || !Object.hasOwn(STRUCTURE_HP, s.kind)) continue;
+    const kind = s.kind as StructureKind;
+    structures.push({
+      kind,
+      x: num(s.x, 0, -edge, edge), y: num(s.y, 0, -100, 200), z: num(s.z, 0, -edge, edge),
+      rotation: num(s.rotation, 0, -10, 10), life: num(s.life, -1, -1, 1e6),
+      hp: num(s.hp, STRUCTURE_HP[kind], 1, STRUCTURE_HP[kind]), open: s.open === true,
+    });
+  }
+
+  return structures;
+}
+
+export function parseDepleted(raw: unknown): SaveData['depleted'] {
+  const depleted: [number, number][] = array(raw).slice(0, 5000).map((entry) => {
+    const pair = array(entry);
+    return [int(pair[0], -1, -1, 1e6), num(pair[1], 0, 0, 3600)] as [number, number];
+  }).filter(([id]) => id >= 0);
+  return depleted;
+}
+
 /** Rebuilds a save from untrusted JSON; null when it is not a save at all. */
 export function parseSave(input: unknown): SaveData | null {
   const raw = object(input);
@@ -98,23 +124,8 @@ export function parseSave(input: unknown): SaveData | null {
   const slots = Array.from({ length: size }, (_, i) => parseSlot(stored[i]));
 
   const edge = WORLD_HALF - 3;
-  const structures: SaveData['structures'] = [];
-  for (const entry of array(raw.structures).slice(0, MAX_STRUCTURES)) {
-    const s = object(entry);
-    if (typeof s.kind !== 'string' || !Object.hasOwn(STRUCTURE_HP, s.kind)) continue;
-    const kind = s.kind as StructureKind;
-    structures.push({
-      kind,
-      x: num(s.x, 0, -edge, edge), y: num(s.y, 0, -100, 200), z: num(s.z, 0, -edge, edge),
-      rotation: num(s.rotation, 0, -10, 10), life: num(s.life, -1, -1, 1e6),
-      hp: num(s.hp, STRUCTURE_HP[kind], 1, STRUCTURE_HP[kind]), open: s.open === true,
-    });
-  }
-
-  const depleted: [number, number][] = array(raw.depleted).slice(0, 5000).map((entry) => {
-    const pair = array(entry);
-    return [int(pair[0], -1, -1, 1e6), num(pair[1], 0, 0, 3600)] as [number, number];
-  }).filter(([id]) => id >= 0);
+  const structures = parseStructures(raw.structures);
+  const depleted = parseDepleted(raw.depleted);
 
   const rawGrave = object(raw.grave);
   const grave: SaveData['grave'] = raw.grave && rawGrave.x !== undefined
