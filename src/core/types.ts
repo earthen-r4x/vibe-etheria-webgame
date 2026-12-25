@@ -186,10 +186,15 @@ export interface Effect extends Vec3 {
   radius: number;
 }
 
-export interface DroppedItem extends Vec3 {
+export interface DroppedItem {
   id: number;
   item: ItemId;
   count: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Unique across clients when vứt/nhặt đồ trong phòng. Không lưu vào save. */
+  uid?: string;
 }
 
 export interface GraveState extends Vec3 {

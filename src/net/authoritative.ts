@@ -1,10 +1,13 @@
 import type { EventBus } from '../core/eventBus';
-import { applyOps, diffWorld, parseOps, parseWorld, type RoomWorld, type WorldOps } from '../core/roomWorld';
+import {
+  applyOps, diffWorld, parseOps, parseWorld, type RoomWorld, type WorldOps,
+} from '../core/roomWorld';
 import type { GameSimulation } from '../core/simulation';
+import { CREATURE_SYNC_MS, type CreatureNetEvent } from '../core/creatures';
 import type {
   GameEvents, MultiplayerMessage, MultiplayerRoom, MultiplayerSnapshot, RemotePlayer,
 } from '../core/types';
-import type { Motion, MotionLink, OpenMotion } from './motion';
+import type { CreaturePacket, DropPacket, GravePacket, Motion, MotionLink, OpenMotion } from './motion';
 import { parsePose } from './pose';
 
 export interface AuthoritativeConfig {
@@ -96,6 +99,8 @@ export class AuthoritativeClient {
   private readonly snapshot: MultiplayerSnapshot = {
     connected: false, players: [], chat: [], rooms: [],
   };
+  private isCreatureHost = true;
+  private lastCreatureShared = 0;
 
   constructor(
     private readonly config: AuthoritativeConfig,
@@ -104,6 +109,7 @@ export class AuthoritativeClient {
     private readonly openMotion?: OpenMotion,
   ) {
     bus.on('remote:attack', ({ targetId, weapon }) => void this.attack(targetId, weapon));
+    this.simulation.setCreatureAuthority(true);
   }
 
   setToken(token: string | null): void {
@@ -145,11 +151,6 @@ export class AuthoritativeClient {
     else leave();
   }
 
-  /**
-   * Runs while playing (called from tick after the phase check).
-   * Loads the room world from DB on first entry and polls it every 2s so
-   * clock/weather stay synced even in the shared 'world' room.
-   */
   private syncWorld(now: number): void {
     if (!this.localId || !this.token) return;
     if (!this.world) {
@@ -194,7 +195,6 @@ export class AuthoritativeClient {
         return;
       }
 
-      // Local unsaved changes take priority for structures; still pull the shared clock/weather.
       if (this.worldDirty) {
         if (stored.clock) this.simulation.syncClockFrom(stored.clock);
         if (typeof stored.rainIntensity === 'number') this.simulation.syncRainFrom(stored.rainIntensity);
@@ -280,6 +280,7 @@ export class AuthoritativeClient {
     this.pendingJoin = false;
     if (token) this.quit(token, this.roomId, !!this.localId);
     this.localId = null;
+    this.simulation.setNetworkId(null);
     this.closeLink();
     window.clearInterval(this.timer);
     this.timer = 0;
@@ -289,6 +290,8 @@ export class AuthoritativeClient {
     this.chatEnds.clear();
     delete this.snapshot.error;
     this.simulation.setAuthoritativeState([], null);
+    this.isCreatureHost = true;
+    this.simulation.setCreatureAuthority(true);
     this.emit();
   }
 
@@ -340,6 +343,7 @@ export class AuthoritativeClient {
         return;
       }
       this.localId = id;
+      this.simulation.setNetworkId(this.localId);
       if (this.localId) {
         this.lastMove = 0;
         this.lastSent = { x: Number.NaN, z: Number.NaN, facing: Number.NaN };
@@ -371,9 +375,21 @@ export class AuthoritativeClient {
     const now = Date.now();
     this.expireChat(now);
     if (now - this.lastMove >= HEARTBEAT_MS) this.move(now);
-    if (this.simulation.getSnapshot().phase !== 'playing') return;
-    this.syncWorld(now);
-    this.share(now);
+
+    const phase = this.simulation.getSnapshot().phase;
+    if (phase === 'playing') {
+      this.syncWorld(now);
+      this.share(now);
+    } else if (phase !== 'menu' && this.isCreatureHost) {
+      // Host pause/dead: still runs AI so creatures keep moving for the room.
+      this.simulation.serverTick(0.1);
+      this.broadcastCreatures(now);
+    }
+
+    this.flushCreatureEvents(now);
+    this.flushGraveEvents();
+    this.flushDropEvents();
+
     if (now - this.lastPollAt >= POLL_MS && !this.polling) {
       this.lastPollAt = now;
       this.polling = true;
@@ -388,11 +404,28 @@ export class AuthoritativeClient {
         if (response?.ok === false) this.emit();
       });
     }
+
+    if (phase !== 'playing') return;
     const p = this.simulation.getSnapshot().player;
     const moved = Math.hypot(p.x - this.lastSent.x, p.z - this.lastSent.z) > 0.08
       || Math.abs(p.facing - this.lastSent.facing) > 0.12;
     if (moved && now - this.lastMove >= 250) this.move(now);
     if (now % 2000 < SEND_MS) await this.chatState();
+  }
+
+  private flushCreatureEvents(now: number): void {
+    if (!this.link || !this.localId) return;
+    const events = this.simulation.drainCreatureEvents();
+    if (!events.length) return;
+    if (this.isCreatureHost) {
+      this.link.send({ id: this.localId, creatureEvents: events });
+    } else {
+      const hits = events.filter((e): e is Extract<CreatureNetEvent, { type: 'hit' }> => e.type === 'hit');
+      for (const hit of hits) {
+        this.link.send({ id: this.localId, creatureHit: hit });
+      }
+    }
+    this.lastCreatureShared = now;
   }
 
   private move(now: number): void {
@@ -404,7 +437,7 @@ export class AuthoritativeClient {
   }
 
   private share(now: number): void {
-    if (!this.link || !this.localId || !this.snapshot.players.some((o) => o.id !== this.localId)) return;
+    if (!this.link || !this.localId) return;
     const game = this.simulation.getSnapshot();
     const p = game.player;
     const { x, z, facing } = p;
@@ -414,26 +447,52 @@ export class AuthoritativeClient {
     const last = this.lastShared;
     const still = !acting && doing === last.doing
       && Math.hypot(x - last.x, z - last.z) < 0.02 && Math.abs(facing - last.facing) < 0.03;
-    if (still && now - last.at < 1000) return;
-    this.lastShared = { at: now, x, z, facing, doing };
-    this.link.send({
-      id: this.localId, x, z, facing,
-      pose: {
-        y: p.y, motion: p.motion, sitting: game.sitting, held, equipment: game.equipment,
-        attack: p.attackTimer, dodge: p.dodgeTimer, hurt: p.hurtTimer,
-      },
-    });
+
+    if (!(still && now - last.at < 1000)) {
+      this.lastShared = { at: now, x, z, facing, doing };
+      this.link.send({
+        id: this.localId, x, z, facing,
+        pose: {
+          y: p.y, motion: p.motion, sitting: game.sitting, held, equipment: game.equipment,
+          attack: p.attackTimer, dodge: p.dodgeTimer, hurt: p.hurtTimer,
+          at: Date.now(),
+        },
+      });
+    }
+
+    this.broadcastCreatures(now);
   }
 
   private receive(payload: unknown): void {
-    const m = (payload ?? {}) as Partial<Motion> & { world?: unknown };
+    const m = (payload ?? {}) as Partial<Motion> & Partial<CreaturePacket>
+      & Partial<GravePacket> & Partial<DropPacket> & { world?: unknown };
     if (typeof m.id !== 'string' || m.id === this.localId) return;
+
+    if (m.gravePut) {
+      this.simulation.addRemoteGrave(m.gravePut);
+      return;
+    }
+    if (m.graveRemove) {
+      this.simulation.removeRemoteGrave(m.graveRemove.x, m.graveRemove.z);
+      return;
+    }
 
     const ops = parseOps(m.world);
     if (ops && (ops.put.length || ops.remove.length || ops.gone.length)) {
       if (this.world) this.applyRemoteOps(ops);
       else this.pendingOps.push(ops);
       return;
+    }
+
+    if (m.dropPut) { this.simulation.addRemoteDrop(m.dropPut.uid, m.dropPut.item); return; }
+    if (m.dropRemove) { this.simulation.removeDropByUid(m.dropRemove.uid); return; }
+
+    if (!this.isCreatureHost) {
+      if (m.creatures || m.creatureEvents) {
+        this.simulation.applyCreaturePacket(m.creatures, m.creatureEvents);
+      }
+    } else if (m.creatureHit) {
+      this.simulation.applyRemoteCreatureHit(m.creatureHit);
     }
 
     const known = this.server.get(m.id);
@@ -489,6 +548,16 @@ export class AuthoritativeClient {
     }
     this.snapshot.players = players;
     this.simulation.setAuthoritativeState(players, this.localId);
+
+    const sortedIds = players.map((p) => p.id).sort();
+    const hostId = sortedIds[0] ?? null;
+    const isHost = !hostId || hostId === this.localId;
+    if (isHost !== this.isCreatureHost) {
+      this.isCreatureHost = isHost;
+      this.simulation.setCreatureAuthority(isHost);
+      if (isHost) this.lastCreatureShared = 0;
+    }
+
     this.emit();
     const me = players.find((p) => p.id === this.localId);
     if (me && me.hp <= 0 && this.simulation.getSnapshot().phase === 'playing') {
@@ -615,5 +684,29 @@ export class AuthoritativeClient {
       void this.request('leave', this.token, { room_id: this.roomId }, true);
     }
     this.token = null;
+  }
+
+  private broadcastCreatures(now: number): void {
+    if (!this.link || !this.localId || !this.isCreatureHost) return;
+    if (!this.snapshot.players.some((o) => o.id !== this.localId)) return;
+    if (now - this.lastCreatureShared < CREATURE_SYNC_MS) return;
+    this.lastCreatureShared = now;
+    this.link.send({ id: this.localId, creatures: this.simulation.creatureSnapshot() });
+  }
+
+  private flushGraveEvents(): void {
+    if (!this.link || !this.localId) return;
+    for (const ev of this.simulation.drainGraveEvents()) {
+      if (ev.put) this.link.send({ id: this.localId, gravePut: ev.put });
+      if (ev.remove) this.link.send({ id: this.localId, graveRemove: ev.remove });
+    }
+  }
+
+  private flushDropEvents(): void {
+    if (!this.link || !this.localId) return;
+    for (const ev of this.simulation.drainDropEvents()) {
+      if (ev.put) this.link.send({ id: this.localId, dropPut: ev.put });
+      if (ev.remove) this.link.send({ id: this.localId, dropRemove: ev.remove });
+    }
   }
 }
