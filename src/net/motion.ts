@@ -29,12 +29,19 @@ export type DropPacket = {
   dropRemove?: { uid: string };
 };
 
+export type DeathPacket = {
+  id: string;
+  died?: boolean;
+  revived?: boolean;
+};
+
 export type LinkPacket =
   | Motion
   | { id: string; world: WorldOps }
   | CreaturePacket
   | GravePacket
-  | DropPacket;
+  | DropPacket
+  | DeathPacket;
 
 export interface MotionLink {
   send(payload: LinkPacket): void;

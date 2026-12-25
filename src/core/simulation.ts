@@ -70,6 +70,8 @@ export class GameSimulation {
   private graveOutbox: Array<{ put?: GraveState; remove?: { x: number; z: number } }> = [];
   private remoteDrops = new Map<string, DroppedItem>();
   private dropOutbox: Array<{ put?: { uid: string; item: DroppedItem }; remove?: { uid: string } }> = [];
+  private deadRemoteIds = new Set<string>();
+  private deathOutbox: Array<{ died?: boolean; revived?: boolean }> = [];
   private netId = 'local';
   private chests: ChestState[] = [];
   private traps: TrapState[] = [];
@@ -112,6 +114,8 @@ export class GameSimulation {
     this.graveOutbox = [];
     this.remoteDrops.clear();
     this.dropOutbox = [];
+    this.deadRemoteIds.clear();
+    this.deathOutbox = [];
     this.chests = [{
       id: 1, x: DESERT_POINT.x, y: heightAt(DESERT_POINT.x, DESERT_POINT.z - 12, this.seed),
       z: DESERT_POINT.z - 12, opened: false, item: 'ether_tonic', count: 1,
@@ -150,8 +154,10 @@ export class GameSimulation {
   }
 
   start(): void {
-    if (this.phase === 'dead') this.spawn();
+    const wasDead = this.phase === 'dead';
+    if (wasDead) this.spawn();
     this.setPhase('playing');
+    if (wasDead) this.deathOutbox.push({ revived: true });
     this.bus.emit('sfx:play', 'start');
     this.emit();
   }
@@ -175,7 +181,7 @@ export class GameSimulation {
     this.emit();
   }
 
-  // ---------- Creature authority / network hooks ----------
+  // ---------- Creature / death / sync hooks ----------
 
   setCreatureAuthority(isHost: boolean): void {
     this.creatureAuthority = isHost;
@@ -187,6 +193,24 @@ export class GameSimulation {
 
   drainCreatureEvents(): CreatureNetEvent[] {
     return this.creatureOutbox.splice(0);
+  }
+
+  drainDeathEvents(): Array<{ died?: boolean; revived?: boolean }> {
+    return this.deathOutbox.splice(0);
+  }
+
+  markRemoteDead(id: string): void {
+    if (this.deadRemoteIds.has(id)) return;
+    this.deadRemoteIds.add(id);
+    this.remotePlayers = this.remotePlayers.filter((p) => p.id !== id);
+    this.emit();
+  }
+
+  markRemoteAlive(id: string): void {
+    if (!this.deadRemoteIds.has(id)) return;
+    this.deadRemoteIds.delete(id);
+    // The next state() poll will re-add this player to remotePlayers.
+    this.emit();
   }
 
   serverTick(dt: number): void {
@@ -360,6 +384,7 @@ export class GameSimulation {
     this.personal = null;
     this.remoteGraves = [];
     this.remoteDrops.clear();
+    this.deadRemoteIds.clear();
     this.emit();
   }
 
@@ -374,6 +399,7 @@ export class GameSimulation {
       id: this.netId, isLocal: true,
     }];
     for (const r of this.remotePlayers) {
+      if (this.deadRemoteIds.has(r.id)) continue;
       const y = r.pose?.y ?? heightAt(r.x, r.z, this.seed);
       targets.push({
         x: r.x, y, z: r.z,
@@ -513,6 +539,7 @@ export class GameSimulation {
     this.player.hp = Math.max(0, this.player.hp - amount);
     if (this.player.hp === 0) {
       this.buryBelongings();
+      this.deathOutbox.push({ died: true });
       this.setPhase('dead');
       this.bus.emit('sfx:play', 'gameover');
     }
@@ -688,7 +715,6 @@ export class GameSimulation {
       }
       for (const ev of this.creatures.consumeStrikes()) this.creatureOutbox.push(ev);
     } else {
-      // Client: lerp toward the host's latest snapshot every frame so movement is smooth.
       this.creatures.interpolate(dt);
     }
     this.updateProjectiles(dt);
@@ -722,12 +748,12 @@ export class GameSimulation {
   private remoteTarget(): RemotePlayer | null {
     const p = this.player;
     return this.remotePlayers
-      .filter((r) => this.inArc(r.x, r.z, this.reach() + 0.6))
+      .filter((r) => !this.deadRemoteIds.has(r.id) && this.inArc(r.x, r.z, this.reach() + 0.6))
       .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] ?? null;
   }
 
   setAuthoritativeState(players: RemotePlayer[], localId: string | null): void {
-    this.remotePlayers = players.filter((p) => p.id !== localId);
+    this.remotePlayers = players.filter((p) => p.id !== localId && !this.deadRemoteIds.has(p.id));
     const local = players.find((p) => p.id === localId);
     if (local && this.phase !== 'paused') {
       if (this.serverHp !== null && local.hp < this.serverHp) {
@@ -739,6 +765,7 @@ export class GameSimulation {
   }
 
   moveRemote(id: string, x: number, z: number, facing: number, pose?: RemotePlayer['pose']): void {
+    if (this.deadRemoteIds.has(id)) return;
     this.remotePlayers = this.remotePlayers.map((p) => (p.id === id ? { ...p, x, z, facing, pose } : p));
   }
 

@@ -7,7 +7,7 @@ import { CREATURE_SYNC_MS, type CreatureNetEvent } from '../core/creatures';
 import type {
   GameEvents, MultiplayerMessage, MultiplayerRoom, MultiplayerSnapshot, RemotePlayer,
 } from '../core/types';
-import type { CreaturePacket, DropPacket, GravePacket, Motion, MotionLink, OpenMotion } from './motion';
+import type { CreaturePacket, DeathPacket, DropPacket, GravePacket, Motion, MotionLink, OpenMotion } from './motion';
 import { parsePose } from './pose';
 
 export interface AuthoritativeConfig {
@@ -389,6 +389,7 @@ export class AuthoritativeClient {
     this.flushCreatureEvents(now);
     this.flushGraveEvents();
     this.flushDropEvents();
+    this.flushDeathEvents();
 
     if (now - this.lastPollAt >= POLL_MS && !this.polling) {
       this.lastPollAt = now;
@@ -465,7 +466,7 @@ export class AuthoritativeClient {
 
   private receive(payload: unknown): void {
     const m = (payload ?? {}) as Partial<Motion> & Partial<CreaturePacket>
-      & Partial<GravePacket> & Partial<DropPacket> & { world?: unknown };
+      & Partial<GravePacket> & Partial<DropPacket> & Partial<DeathPacket> & { world?: unknown };
     if (typeof m.id !== 'string' || m.id === this.localId) return;
 
     if (m.gravePut) {
@@ -485,6 +486,8 @@ export class AuthoritativeClient {
     }
 
     if (m.dropPut) { this.simulation.addRemoteDrop(m.dropPut.uid, m.dropPut.item); return; }
+    if (m.died) { this.simulation.markRemoteDead(m.id); return; }
+    if (m.revived) { this.simulation.markRemoteAlive(m.id); return; }
     if (m.dropRemove) { this.simulation.removeDropByUid(m.dropRemove.uid); return; }
 
     if (!this.isCreatureHost) {
@@ -699,6 +702,14 @@ export class AuthoritativeClient {
     for (const ev of this.simulation.drainGraveEvents()) {
       if (ev.put) this.link.send({ id: this.localId, gravePut: ev.put });
       if (ev.remove) this.link.send({ id: this.localId, graveRemove: ev.remove });
+    }
+  }
+
+  private flushDeathEvents(): void {
+    if (!this.link || !this.localId) return;
+    for (const ev of this.simulation.drainDeathEvents()) {
+      if (ev.died) this.link.send({ id: this.localId, died: true });
+      if (ev.revived) this.link.send({ id: this.localId, revived: true });
     }
   }
 
