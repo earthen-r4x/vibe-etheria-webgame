@@ -166,6 +166,8 @@ export interface MultiplayerRoom {
   id: string;
   room_id: string;
   status: string;
+  /** We opened it, so we may rename or delete it. */
+  mine?: boolean;
   created_at: string;
 }
 

@@ -132,7 +132,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
   } catch {
     return fail(req, 400, "INVALID_JSON", "Payload JSON không hợp lệ");
   }
-  if (rawBody.length > 16_384) return fail(req, 400, "PAYLOAD_TOO_LARGE", "Payload quá lớn");
+  // A room's whole world is saved in one request; everything else stays small.
+  if (rawBody.length > 131_072) return fail(req, 400, "PAYLOAD_TOO_LARGE", "Payload quá lớn");
 
   let body: unknown;
   try {
@@ -144,6 +145,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return fail(req, 400, "INVALID_PAYLOAD", "Payload phải có action hợp lệ");
   }
   const action = body.action;
+  if (action !== "entity_upsert" && rawBody.length > 16_384) {
+    return fail(req, 400, "PAYLOAD_TOO_LARGE", "Payload quá lớn");
+  }
   const serverTime = Date.now();
 
   try {
@@ -433,9 +437,60 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return json(req, 200, { ok: true, action, serverTime, data: { room: data } });
       }
       const { data, error } = await serviceClient.from("etheria_game_sessions")
-        .select("id,room_id,status,created_at").eq("status", "open").limit(100);
+        .select("id,room_id,status,created_at,host_id").eq("status", "open")
+        .order("created_at", { ascending: true }).limit(500);
       if (error) return fail(req, 500, "INTERNAL_ERROR", "Không thể đọc phòng", action);
-      return json(req, 200, { ok: true, action, serverTime, data: { rooms: data ?? [] } });
+      // Whoever opened a name first owns it. Other players' ids are not sent out.
+      const owners = new Map<string, string>();
+      for (const r of data ?? []) if (!owners.has(r.room_id)) owners.set(r.room_id, r.host_id);
+      const rooms = (data ?? []).map(({ host_id: _host, ...room }) => ({ ...room, mine: owners.get(room.room_id) === userId }));
+      return json(req, 200, { ok: true, action, serverTime, data: { rooms } });
+    }
+
+    if (action === "room_delete" || action === "room_rename") {
+      const room = body.room_id;
+      if (!validRoom(room) || room === "world") return fail(req, 400, "INVALID_PAYLOAD", "Phòng không hợp lệ", action);
+      const { data: first, error: ownerError } = await serviceClient.from("etheria_game_sessions")
+        .select("host_id").eq("room_id", room).eq("status", "open")
+        .order("created_at", { ascending: true }).limit(1).maybeSingle();
+      if (ownerError) return fail(req, 500, "INTERNAL_ERROR", "Không thể đọc phòng", action);
+      if (first?.host_id !== userId) return fail(req, 403, "NOT_OWNER", "Chỉ chủ phòng được sửa phòng", action);
+      const failed = () => fail(req, 500, "INTERNAL_ERROR", "Không thể cập nhật phòng", action);
+      const oldWorld = `w:${room}`.slice(0, 64);
+
+      if (action === "room_delete") {
+        for (const table of ["etheria_world_entities", "etheria_chat_messages", "etheria_players", "etheria_game_sessions"]) {
+          const { error } = await serviceClient.from(table).delete().eq("room_id", room);
+          if (error) return failed();
+        }
+        return json(req, 200, { ok: true, action, serverTime, data: { deleted: true } });
+      }
+
+      const next = body.new_room_id;
+      if (!validRoom(next) || next === "world") return fail(req, 400, "INVALID_PAYLOAD", "Tên mới không hợp lệ", action);
+      const { data: taken, error: takenError } = await serviceClient.from("etheria_game_sessions")
+        .select("id").eq("room_id", next).eq("status", "open").limit(1).maybeSingle();
+      if (takenError) return failed();
+      if (taken) return fail(req, 409, "ROOM_EXISTS", "Tên phòng này đã có", action);
+      // The world's id contains the room name, so it is copied and the old one removed.
+      const { data: world, error: worldError } = await serviceClient.from("etheria_world_entities")
+        .select("*").eq("id", oldWorld).eq("room_id", room).maybeSingle();
+      if (worldError) return failed();
+      if (world) {
+        const { error } = await serviceClient.from("etheria_world_entities")
+          .upsert({ ...world, id: `w:${next}`.slice(0, 64), room_id: next });
+        if (error) return failed();
+      }
+      for (const table of ["etheria_game_sessions", "etheria_chat_messages"]) {
+        const { error } = await serviceClient.from(table).update({ room_id: next }).eq("room_id", room);
+        if (error) return failed();
+      }
+      // Everyone still under the old name is sent out; the owner follows to the new one.
+      for (const table of ["etheria_world_entities", "etheria_players"]) {
+        const { error } = await serviceClient.from(table).delete().eq("room_id", room);
+        if (error) return failed();
+      }
+      return json(req, 200, { ok: true, action, serverTime, data: { renamed: true } });
     }
 
     return fail(req, 400, "UNKNOWN_ACTION", "Action không được hỗ trợ", action);

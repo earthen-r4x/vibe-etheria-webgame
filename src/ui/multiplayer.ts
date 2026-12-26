@@ -27,6 +27,17 @@ export class MultiplayerPanel {
         void this.client.joinRoom(room.dataset.room ?? 'world');
         return;
       }
+      const edit = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-rename], [data-delete]');
+      if (edit && this.client) {
+        const { rename, delete: remove } = edit.dataset;
+        if (rename !== undefined) {
+          const name = window.prompt(`Tên mới cho phòng “${rename}”`, rename);
+          if (name?.trim()) void this.client.roomRename(rename, name).then((r) => this.report(r));
+        } else if (window.confirm(`Xóa phòng “${remove}”? Công trình và chat của phòng sẽ mất.`)) {
+          void this.client.roomDelete(remove!).then((r) => this.report(r));
+        }
+        return;
+      }
       const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-multi]');
       if (!button || !this.client) return;
       const action = button.dataset.multi;
@@ -41,6 +52,10 @@ export class MultiplayerPanel {
       }
     });
     this.listen(byId('btn-multiplayer'), 'click', () => void this.refresh());
+  }
+
+  private report(response: { ok?: boolean; error?: { message?: string } }): void {
+    if (response.ok === false) this.status.textContent = response.error?.message ?? 'Không làm được, hãy thử lại';
   }
 
   private listen(target: EventTarget, type: string, handler: (event: Event) => void): void {
@@ -58,14 +73,21 @@ export class MultiplayerPanel {
     // One line per name, always offering the shared world and where we are now.
     const current = state.roomId ?? 'world';
     const names = [...new Set(['world', current, ...state.rooms.map((r) => r.room_id)])];
-    const signature = JSON.stringify([names, current, state.connected]);
+    const mine = new Set(state.rooms.filter((r) => r.mine).map((r) => r.room_id));
+    const signature = JSON.stringify([names, current, state.connected, [...mine]]);
     // Redrawing on every server answer would swallow clicks.
     if (signature === this.shown) return;
     this.shown = signature;
     this.rooms.innerHTML = names.map((name) => {
       const here = state.connected && name === current;
-      return `<button type="button" data-room="${this.escape(name)}"${here ? ' aria-current="true" disabled' : ''}>`
-        + `<span>${this.escape(name)}</span><small>${here ? 'Đang ở đây' : 'Vào'}</small></button>`;
+      const id = this.escape(name);
+      const enter = `<button type="button" data-room="${id}"${here ? ' aria-current="true" disabled' : ''}>`
+        + `<span>${id}</span><small>${here ? 'Đang ở đây' : 'Vào'}</small></button>`;
+      const manage = mine.has(name) && name !== 'world'
+        ? `<button type="button" class="act" data-rename="${id}" aria-label="Đổi tên phòng ${id}">Đổi tên</button>`
+          + `<button type="button" class="act" data-delete="${id}" aria-label="Xóa phòng ${id}">Xóa</button>`
+        : '';
+      return `<div class="room-row">${enter}${manage}</div>`;
     }).join('');
   }
 
