@@ -228,6 +228,7 @@
 - Phòng `world` đang chia sẻ thế giới qua DB; UI mô tả cũ ("mỗi người một bản") có thể gây nhầm lẫn cho người chơi mới
 - Chưa có: sóc, gà, gấu, rắn, hang động, khóa mục tiêu
 - Chưa có: mái, pháo/Tesla/cối, máy phát, quyền tổ đội
+- Phòng `world` vẫn bị giới hạn payload 16 KB của Edge Function; nếu nhiều công trình có thể tràn (chưa có stress test)
 
 ## Tiếp theo
 - Đồng bộ rương và bẫy qua P2P (cùng cơ chế với bia mộ và đồ rơi)
@@ -236,13 +237,3 @@
 - Stress test 4+ người cùng phòng, đo payload `entity_upsert`
 - Thử trên thiết bị thật (iOS Safari, Android Chrome) và màn hình dọc
 - Hoàn thiện Phase 4 còn lại: mái, pháo/Tesla/cối, máy phát, quyền tổ đội
-
-## Phase 31 — Xóa và đổi tên phòng (2026-12-25)
-- [x] Chủ phòng (người mở tên phòng đầu tiên) đổi tên hoặc xóa được phòng; không áp dụng cho `world`
-- [x] Đổi tên chuyển theo thế giới phòng và chat; người khác trong phòng được đưa về `world` kèm thông báo
-- [x] `entity_upsert` nhận tới 128 KB (các action khác giữ 16 KB), xử lý mục tồn đọng về giới hạn payload
-- [ ] Cần deploy lại Edge Function `etheria-authoritative`
-
-## Phase 32 — Toàn màn hình (2026-12-26)
-- [x] Cài đặt → Toàn màn hình; ô tự bỏ chọn khi thoát bằng Esc; bị mờ trên trình duyệt không hỗ trợ (ví dụ Safari trên iPhone)
-- [x] Không lưu lại: trình duyệt chỉ cho bật toàn màn hình sau một thao tác của người chơi

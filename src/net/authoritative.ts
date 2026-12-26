@@ -527,20 +527,7 @@ export class AuthoritativeClient {
     const epoch = this.roomEpoch;
     const response = await this.request('state', token, { room_id: roomId });
     if (!this.present || this.token !== token || this.roomId !== roomId || this.roomEpoch !== epoch) return response;
-    if (response.error?.code === 'NOT_IN_ROOM') {
-      // Either the room's owner removed it, or another tab or device took us out.
-      const { token, roomId } = this;
-      if (roomId !== 'world') {
-        const list = await this.roomState();
-        if (this.roomId !== roomId) return response;
-        if (list.ok !== false && !this.snapshot.rooms.some((r) => r.room_id === roomId)) {
-          this.bus.emit('notice', { type: 'text', text: `Phòng “${roomId}” đã bị xóa hoặc đổi tên` });
-          await this.joinRoom('world');
-          return response;
-        }
-      }
-      if (token) await this.join(token, roomId);
-    }
+    if (response.error?.code === 'NOT_IN_ROOM') await this.join(this.token, this.roomId);
     if (!response.data?.players) return response;
     const now = response.serverTime ?? Date.now();
     const here = response.data.players.filter((p) => (p.user_id ?? p.id) === this.localId
@@ -651,32 +638,6 @@ export class AuthoritativeClient {
   }
 
   roomCreate(roomId: string): Promise<ServerResponse> { return this.call('room_create', { room_id: roomId }); }
-  async roomDelete(roomId: string): Promise<ServerResponse> {
-    const response = await this.call('room_delete', { room_id: roomId });
-    if (response.ok !== false && this.roomId === roomId) {
-      // Its world went with it; saving ours would bring it back.
-      this.world = null;
-      this.worldDirty = false;
-      await this.joinRoom('world');
-    }
-    await this.roomState();
-    return response;
-  }
-
-  async roomRename(roomId: string, newName: string): Promise<ServerResponse> {
-    const name = newName.trim().slice(0, 64);
-    if (!name || name === roomId) return { ok: true };
-    const response = await this.call('room_rename', { room_id: roomId, new_room_id: name });
-    if (response.ok !== false && this.roomId === roomId) {
-      // The server has already moved the room's world to the new name.
-      this.world = null;
-      this.worldDirty = false;
-      await this.joinRoom(name);
-    }
-    await this.roomState();
-    return response;
-  }
-
   roomState(): Promise<ServerResponse> { return this.roomRead(); }
   entityUpsert(entity: Record<string, unknown>): Promise<ServerResponse> {
     return this.call('entity_upsert', { room_id: this.roomId, ...entity });

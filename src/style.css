@@ -107,8 +107,6 @@ h1 { font-size: 2.6rem; }
 .inline-form { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .member-list, .room-list { display: grid; gap: 5px; min-height: 28px; }
 .member-list span, .room-list button { padding: 5px 8px; border-radius: 7px; background: #0005; }
-.room-row { display: flex; gap: 5px; }
-.room-list .room-row button.act { width: auto; flex: none; margin: 0; }
 .room-list button { width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .room-list button span { overflow-wrap: anywhere; }
 .room-list button[aria-current] { border-color: var(--gold); cursor: default; }

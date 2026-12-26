@@ -54,10 +54,6 @@ export class MultiplayerPanel {
     this.listen(byId('btn-multiplayer'), 'click', () => void this.refresh());
   }
 
-  private report(response: { ok?: boolean; error?: { message?: string } }): void {
-    if (response.ok === false) this.status.textContent = response.error?.message ?? 'Không làm được, hãy thử lại';
-  }
-
   private listen(target: EventTarget, type: string, handler: (event: Event) => void): void {
     target.addEventListener(type, handler);
     this.cleanups.push(() => target.removeEventListener(type, handler));
@@ -73,21 +69,14 @@ export class MultiplayerPanel {
     // One line per name, always offering the shared world and where we are now.
     const current = state.roomId ?? 'world';
     const names = [...new Set(['world', current, ...state.rooms.map((r) => r.room_id)])];
-    const mine = new Set(state.rooms.filter((r) => r.mine).map((r) => r.room_id));
-    const signature = JSON.stringify([names, current, state.connected, [...mine]]);
+    const signature = JSON.stringify([names, current, state.connected]);
     // Redrawing on every server answer would swallow clicks.
     if (signature === this.shown) return;
     this.shown = signature;
     this.rooms.innerHTML = names.map((name) => {
       const here = state.connected && name === current;
-      const id = this.escape(name);
-      const enter = `<button type="button" data-room="${id}"${here ? ' aria-current="true" disabled' : ''}>`
-        + `<span>${id}</span><small>${here ? 'Đang ở đây' : 'Vào'}</small></button>`;
-      const manage = mine.has(name) && name !== 'world'
-        ? `<button type="button" class="act" data-rename="${id}" aria-label="Đổi tên phòng ${id}">Đổi tên</button>`
-          + `<button type="button" class="act" data-delete="${id}" aria-label="Xóa phòng ${id}">Xóa</button>`
-        : '';
-      return `<div class="room-row">${enter}${manage}</div>`;
+      return `<button type="button" data-room="${this.escape(name)}"${here ? ' aria-current="true" disabled' : ''}>`
+        + `<span>${this.escape(name)}</span><small>${here ? 'Đang ở đây' : 'Vào'}</small></button>`;
     }).join('');
   }
 
