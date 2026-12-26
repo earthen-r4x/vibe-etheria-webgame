@@ -171,3 +171,18 @@ RPG sinh tồn 3D góc nhìn thứ ba. Engine: Three.js (WebGL2). Đích: Netlif
 - Heartbeat `move` mỗi 20 giây; client ẩn người có `updated_at` cũ hơn 90 giây.
 - Broadcast kèm `pose` (motion, sitting, y, đòn đánh/lăn/bị đau, đồ cầm, trang bị), được kiểm tra khi nhận.
 - Chat hiển thị 30 giây.
+
+
+## Thế giới của phòng
+
+- Phòng khác `world`: `{structures, depleted}` lưu ở `etheria_world_entities` id `w:<room>`, thay đổi gửi qua kênh Broadcast; đọc lại mỗi 5 giây.
+- Thế giới cá nhân được cất riêng khi ở trong phòng và là thứ được lưu vào save.
+
+
+## Quản lý phòng
+
+- `room_delete` / `room_rename`: chỉ chủ phòng, không áp dụng cho `world`. Đổi tên chuyển theo thế giới và chat; người khác trong phòng được đưa về `world`.
+
+## Toàn màn hình
+
+- Công tắc trong Cài đặt dùng Fullscreen API trên `document.documentElement`; trạng thái theo `fullscreenchange`, không lưu.

@@ -166,6 +166,8 @@ export interface MultiplayerRoom {
   id: string;
   room_id: string;
   status: string;
+  /** We opened it, so we may rename or delete it. */
+  mine?: boolean;
   created_at: string;
 }
 
@@ -174,6 +176,8 @@ export interface MultiplayerSnapshot {
   players: RemotePlayer[];
   chat: MultiplayerMessage[];
   rooms: MultiplayerRoom[];
+  /** The room we are in, or will be in once connected. */
+  roomId?: string;
   /** Why the game server could not be joined. */
   error?: string;
 }
@@ -184,10 +188,15 @@ export interface Effect extends Vec3 {
   radius: number;
 }
 
-export interface DroppedItem extends Vec3 {
+export interface DroppedItem {
   id: number;
   item: ItemId;
   count: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Unique across clients when vứt/nhặt đồ trong phòng. Không lưu vào save. */
+  uid?: string;
 }
 
 export interface GraveState extends Vec3 {

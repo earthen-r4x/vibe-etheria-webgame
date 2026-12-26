@@ -1,3 +1,4 @@
+import { bindFullscreen } from './fullscreen';
 import type { AudioEngine } from '../core/audio';
 import { HOTBAR_SLOTS } from '../core/bag';
 import { ITEMS } from '../core/items';
@@ -156,7 +157,7 @@ export class HudController {
       const field = e.target as HTMLInputElement;
       // Resizing the dialog mid-drag would move the slider from under the pointer.
       if (field.name === 'uiScale') this.showUiScale(Number(field.value));
-      else this.readSettings(field);
+      else if (field.name !== 'fullscreen') this.readSettings(field);
     });
     this.on(byId('settings-form'), 'change', (e) => {
       const field = e.target as HTMLInputElement;
@@ -167,6 +168,9 @@ export class HudController {
       this.options.onSettings(this.settings);
     });
     this.on(byId('settings-form'), 'submit', (e) => e.preventDefault());
+    const screen = new AbortController();
+    bindFullscreen(byId<HTMLFormElement>('settings-form').elements.namedItem('fullscreen') as HTMLInputElement, screen.signal);
+    this.cleanups.push(() => screen.abort());
     this.on(byId('custom-settings-form'), 'input', (e) =>
       this.readSettings(e.target as HTMLInputElement | HTMLSelectElement));
     this.on(byId('custom-settings-form'), 'submit', (e) => e.preventDefault());

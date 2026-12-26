@@ -1,10 +1,15 @@
+import { resolveClock, type WorldClock } from './daynight';
+import { structureKey, type RoomWorld, type WorldOps } from './roomWorld';
 import { Bag, type Slot } from './bag';
 import {
   createStructure, DISMANTLE_HITS, facingStructure, itemForStructure, MAX_STRUCTURES, snapPlacement,
   solidsOf, STRUCTURE_HP, TOWER_COOLDOWN, TOWER_DAMAGE, TOWER_RANGE,
 } from './buildings';
 import { updateCamera } from './camera';
-import { CreatureSystem, SPECIES, type Creature, type CreatureKind } from './creatures';
+import {
+  CreatureSystem, SPECIES, type Creature, type CreatureKind, type CreatureNetEvent,
+  type CreatureSnap, type PlayerTarget,
+} from './creatures';
 import { advanceTimeOfDay, START_HOUR } from './daynight';
 import type { EventBus } from './eventBus';
 import { findNode, findPickup, NODES, PICKUPS, RESPAWN_SECONDS, terrainAction, toolFor } from './gathering';
@@ -28,16 +33,15 @@ import { weatherAt, type WeatherState } from './weather';
 import { zoneAt } from './zones';
 
 const FIRE_SECONDS = 300;
-/** Remaining swing time at which the blow lands. */
 const IMPACT = ATTACK_TIME - 0.18;
 
-/** Pure gameplay simulation: no DOM or Three.js. */
 export class GameSimulation {
   private readonly bus: EventBus<GameEvents>;
   private seed: number;
   private phase: GamePhase = 'menu';
   private tick = 0;
   private timeOfDay = START_HOUR;
+  private rainIntensity = 0;
   private player!: PlayerState;
   private previous!: Vec3;
   private camera!: CameraState;
@@ -49,6 +53,7 @@ export class GameSimulation {
   private structures: Structure[] = [];
   private nextStructureId = 1;
   private readonly depleted = new Map<number, number>();
+  private personal: RoomWorld | null = null;
   private readonly nodeHits = new Map<number, number>();
   private crafting: GameSnapshot['crafting'] = null;
   private selected = 0;
@@ -61,6 +66,13 @@ export class GameSimulation {
   private remotePlayers: RemotePlayer[] = [];
   private droppedItems: DroppedItem[] = [];
   private grave: GraveState | null = null;
+  private remoteGraves: GraveState[] = [];
+  private graveOutbox: Array<{ put?: GraveState; remove?: { x: number; z: number } }> = [];
+  private remoteDrops = new Map<string, DroppedItem>();
+  private dropOutbox: Array<{ put?: { uid: string; item: DroppedItem }; remove?: { uid: string } }> = [];
+  private deadRemoteIds = new Set<string>();
+  private deathOutbox: Array<{ died?: boolean; revived?: boolean }> = [];
+  private netId = 'local';
   private chests: ChestState[] = [];
   private traps: TrapState[] = [];
   private questTracker: QuestTrackerState = createQuestTracker();
@@ -68,15 +80,14 @@ export class GameSimulation {
   private nextDropId = 1;
   private pendingHit = false;
   private hurtTimer = 0;
-  /** Whole days survived; weather differs from one day to the next. */
   private day = 0;
-  /** Last health the game server reported; only its drops are applied. */
   private serverHp: number | null = null;
   private zoneId: string | null = null;
   private rng!: SeededRng;
   private readonly wildlife: boolean;
+  private creatureAuthority = true;
+  private creatureOutbox: CreatureNetEvent[] = [];
 
-  /** `wildlife: false` gives tests a world without creatures. */
   constructor(options: { bus: EventBus<GameEvents>; seed?: number; wildlife?: boolean }) {
     this.bus = options.bus;
     this.seed = options.seed ?? 1337;
@@ -95,9 +106,16 @@ export class GameSimulation {
     this.bag.clear();
     this.progression = createProgression();
     this.structures = [];
+    this.personal = null;
     this.droppedItems = [];
     this.remotePlayers = [];
     this.grave = null;
+    this.remoteGraves = [];
+    this.graveOutbox = [];
+    this.remoteDrops.clear();
+    this.dropOutbox = [];
+    this.deadRemoteIds.clear();
+    this.deathOutbox = [];
     this.chests = [{
       id: 1, x: DESERT_POINT.x, y: heightAt(DESERT_POINT.x, DESERT_POINT.z - 12, this.seed),
       z: DESERT_POINT.z - 12, opened: false, item: 'ether_tonic', count: 1,
@@ -108,14 +126,15 @@ export class GameSimulation {
     }];
     this.questTracker = createQuestTracker();
     this.weather = weatherAt(this.seed, this.timeOfDay);
+    this.rainIntensity = this.weather.intensity;
     this.nextDropId = 1;
     this.depleted.clear();
     this.nodeHits.clear();
     this.selected = 0;
+    this.creatureOutbox = [];
     this.spawn();
   }
 
-  /** (Re)spawn the body; belongings and skills are kept. */
   private spawn(): void {
     this.player = createPlayer(this.seed);
     this.applyStats();
@@ -135,8 +154,10 @@ export class GameSimulation {
   }
 
   start(): void {
-    if (this.phase === 'dead') this.spawn();
+    const wasDead = this.phase === 'dead';
+    if (wasDead) this.spawn();
     this.setPhase('playing');
+    if (wasDead) this.deathOutbox.push({ revived: true });
     this.bus.emit('sfx:play', 'start');
     this.emit();
   }
@@ -155,21 +176,106 @@ export class GameSimulation {
     this.emit();
   }
 
-  /** Back to the title screen without discarding progress. */
   quitToMenu(): void {
     this.setPhase('menu');
     this.emit();
   }
 
+  // ---------- Creature / death / sync hooks ----------
+
+  setCreatureAuthority(isHost: boolean): void {
+    this.creatureAuthority = isHost;
+  }
+
+  creatureSnapshot(): CreatureSnap[] {
+    return this.creatures.snapshot();
+  }
+
+  drainCreatureEvents(): CreatureNetEvent[] {
+    return this.creatureOutbox.splice(0);
+  }
+
+  drainDeathEvents(): Array<{ died?: boolean; revived?: boolean }> {
+    return this.deathOutbox.splice(0);
+  }
+
+  markRemoteDead(id: string): void {
+    if (this.deadRemoteIds.has(id)) return;
+    this.deadRemoteIds.add(id);
+    this.remotePlayers = this.remotePlayers.filter((p) => p.id !== id);
+    this.emit();
+  }
+
+  markRemoteAlive(id: string): void {
+    if (!this.deadRemoteIds.has(id)) return;
+    this.deadRemoteIds.delete(id);
+    // The next state() poll will re-add this player to remotePlayers.
+    this.emit();
+  }
+
+  serverTick(dt: number): void {
+    if (this.phase === 'menu' || this.phase === 'playing') return;
+    const before = this.timeOfDay;
+    this.timeOfDay = advanceTimeOfDay(this.timeOfDay, dt);
+    if (this.timeOfDay < before) this.day += 1;
+    this.weather = weatherAt(this.seed, this.day * 24 + this.timeOfDay);
+    this.rainIntensity = this.weather.intensity;
+    this.creatures.solids = solidsOf(this.structures);
+    this.creatures.update(dt, this.creatureTargets(), this.timeOfDay);
+    for (const shot of this.creatures.consumeShots()) {
+      this.projectiles.push({
+        x: shot.x, y: shot.y, z: shot.z, vx: shot.vx, vy: shot.vy, vz: shot.vz,
+        life: shot.life, damage: shot.damage, arrow: true, hostile: true,
+      });
+    }
+    for (const ev of this.creatures.consumeStrikes()) this.creatureOutbox.push(ev);
+  }
+
+  applyRemoteCreatureHit(ev: Extract<CreatureNetEvent, { type: 'hit' }>): void {
+    this.creatures.hitById(ev.id, ev.damage, ev.fromX, ev.fromZ);
+  }
+
+  applyCreaturePacket(snaps?: CreatureSnap[], events?: CreatureNetEvent[]): void {
+    if (snaps) this.creatures.applySnapshot(snaps);
+    if (!events) return;
+    for (const ev of events) {
+      if (ev.type === 'shots') {
+        for (const s of ev.shots) {
+          this.projectiles.push({
+            x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz,
+            life: s.life, damage: s.damage, arrow: true, hostile: true,
+          });
+        }
+      } else if (ev.type === 'strike') {
+        this.applySyncedStrike(ev);
+      }
+    }
+  }
+
+  private applySyncedStrike(ev: Extract<CreatureNetEvent, { type: 'strike' }>): void {
+    if (ev.targetId && ev.targetId !== this.netId && ev.targetId !== 'local') return;
+    const p = this.player;
+    const dist = Math.hypot(p.x - ev.x, p.z - ev.z);
+    const ahead = Math.cos(Math.atan2(p.x - ev.x, p.z - ev.z) - ev.heading) > 0.3;
+    if (!(dist < ev.reach && ahead)) return;
+    if (p.dodgeTimer > 0) return;
+    const defense = this.bag.stat('defense') + derived(this.progression).defense;
+    this.hurtTimer = 4;
+    p.hurtTimer = 4;
+    this.damage(Math.max(1, Math.round((ev.damage * 40) / (40 + defense))));
+  }
+
+  // ---------- Save / room world ----------
+
   exportSave(): SaveData {
     const p = this.player;
     const dead = p.hp <= 0;
+    const world = this.personal ?? this.sharedWorld();
     return {
       version: SAVE_VERSION,
       seed: this.seed,
       timeOfDay: this.timeOfDay,
       day: this.day,
-      // Dying costs the position, never the belongings.
       player: { x: dead ? 0 : p.x, z: dead ? 0 : p.z, facing: p.facing, hp: dead ? p.maxHp : p.hp, stamina: p.stamina },
       survival: dead ? createSurvival() : { ...this.survival },
       mana: this.mana,
@@ -177,27 +283,26 @@ export class GameSimulation {
       slots: this.bag.slots.map((s) => (s ? { ...s } : null)),
       equipment: { ...this.bag.equipment },
       progression: structuredClone(this.progression),
-      structures: this.structures.map((s) => ({
-        kind: s.kind, x: s.x, y: s.y, z: s.z, rotation: s.rotation, hp: s.hp, open: s.open,
-        life: Number.isFinite(s.life) ? s.life : -1,
-      })),
-      depleted: [...this.depleted],
+      structures: world.structures.map((s) => ({ ...s })),
+      depleted: world.depleted.map(([id, at]) => [id, at] as [number, number]),
       crafting: this.crafting ? { id: this.crafting.id, remaining: this.crafting.remaining } : null,
       grave: this.grave ? {
         x: this.grave.x, z: this.grave.z,
         slots: this.grave.slots.map((s) => (s ? { ...s } : null)),
         equipment: { ...this.grave.equipment },
       } : null,
-      droppedItems: this.droppedItems.map((d) => ({ ...d })),
+      droppedItems: this.droppedItems.map((d) => ({
+        id: d.id, item: d.item, count: d.count, x: d.x, y: d.y, z: d.z,
+      })),
       chests: this.chests.map((c) => ({ ...c })),
       traps: this.traps.map((t) => ({ ...t })),
       questTracker: structuredClone(this.questTracker),
     };
   }
 
-  /** Replace the current game with a parsed save (see parseSave). */
   loadSave(data: SaveData): void {
     const phase = this.phase;
+    const room = this.personal ? this.sharedWorld() : null;
     this.init();
     this.bag.slots = data.slots.map((s) => (s ? { ...s } : null));
     this.bag.equipment = { ...data.equipment };
@@ -207,6 +312,7 @@ export class GameSimulation {
     this.timeOfDay = data.timeOfDay;
     this.day = data.day;
     this.weather = weatherAt(this.seed, this.day * 24 + this.timeOfDay);
+    this.rainIntensity = this.weather.intensity;
     this.survival = { ...data.survival };
     this.grave = data.grave ? {
       x: data.grave.x, y: heightAt(data.grave.x, data.grave.z, this.seed), z: data.grave.z,
@@ -215,7 +321,6 @@ export class GameSimulation {
     } : null;
     this.droppedItems = data.droppedItems.map((d) => ({ ...d }));
     this.nextDropId = 1 + Math.max(0, ...this.droppedItems.map((d) => d.id));
-    // Where chests and traps stand belongs to the world; a save only remembers what was used.
     for (const c of this.chests) c.opened = data.chests.some((saved) => saved.id === c.id && saved.opened);
     for (const t of this.traps) t.armed = !data.traps.some((saved) => saved.id === t.id && !saved.armed);
     this.questTracker = structuredClone(data.questTracker);
@@ -226,7 +331,6 @@ export class GameSimulation {
     p.stamina = Math.min(data.player.stamina, p.maxStamina);
     const recipe = data.crafting && RECIPES.find((r) => r.id === data.crafting!.id);
     if (recipe) this.crafting = { id: recipe.id, remaining: data.crafting!.remaining, total: recipe.seconds };
-    // Places only make sense in the world they were saved in.
     if (data.seed === this.seed) {
       p.x = data.player.x;
       p.z = data.player.z;
@@ -243,8 +347,183 @@ export class GameSimulation {
         this.depleted.set(id, left);
       }
     }
+    if (room) this.enterRoomWorld(room);
     this.setPhase(phase === 'menu' ? 'menu' : 'paused');
     this.emit();
+  }
+
+  sharedWorld(): RoomWorld {
+    return {
+      structures: this.structures.map((s) => ({
+        kind: s.kind, x: s.x, y: s.y, z: s.z, rotation: s.rotation, hp: s.hp, open: s.open,
+        life: Number.isFinite(s.life) ? s.life : -1,
+      })),
+      depleted: [...this.depleted],
+      clock: { timeOfDay: this.timeOfDay, day: this.day, at: Date.now() },
+      rainIntensity: this.rainIntensity,
+    };
+  }
+
+  enterRoomWorld(world: RoomWorld): void {
+    this.personal ??= this.sharedWorld();
+    this.place(world);
+    if (world.clock) {
+      const { timeOfDay, day } = resolveClock(world.clock);
+      this.timeOfDay = timeOfDay;
+      this.day = day;
+    }
+    this.weather = weatherAt(this.seed, this.day * 24 + this.timeOfDay);
+    this.rainIntensity = typeof world.rainIntensity === 'number'
+      ? world.rainIntensity
+      : this.weather.intensity;
+  }
+
+  leaveRoomWorld(): void {
+    if (!this.personal) return;
+    this.place(this.personal);
+    this.personal = null;
+    this.remoteGraves = [];
+    this.remoteDrops.clear();
+    this.deadRemoteIds.clear();
+    this.emit();
+  }
+
+  setNetworkId(id: string | null): void {
+    this.netId = id ?? 'local';
+  }
+
+  private creatureTargets(): PlayerTarget[] {
+    const p = this.player;
+    const targets: PlayerTarget[] = [{
+      x: p.x, y: p.y, z: p.z, running: p.motion === 'run', nearFire: this.near('campfire', 6),
+      id: this.netId, isLocal: true,
+    }];
+    for (const r of this.remotePlayers) {
+      if (this.deadRemoteIds.has(r.id)) continue;
+      const y = r.pose?.y ?? heightAt(r.x, r.z, this.seed);
+      targets.push({
+        x: r.x, y, z: r.z,
+        running: r.pose?.motion === 'run',
+        nearFire: this.near('campfire', 6),
+        id: r.id, isLocal: false,
+      });
+    }
+    return targets;
+  }
+
+  addRemoteGrave(grave: GraveState): void {
+    if (this.remoteGraves.some((g) => Math.abs(g.x - grave.x) < 0.01 && Math.abs(g.z - grave.z) < 0.01)) return;
+    this.remoteGraves.push(grave);
+    this.emit();
+  }
+
+  removeRemoteGrave(x: number, z: number): void {
+    const before = this.remoteGraves.length;
+    this.remoteGraves = this.remoteGraves.filter((g) => !(Math.abs(g.x - x) < 0.01 && Math.abs(g.z - z) < 0.01));
+    if (this.remoteGraves.length !== before) this.emit();
+  }
+
+  drainGraveEvents(): Array<{ put?: GraveState; remove?: { x: number; z: number } }> {
+    return this.graveOutbox.splice(0);
+  }
+
+  private nearestRemoteGrave(): GraveState | null {
+    let best: GraveState | null = null;
+    let bestD = Infinity;
+    for (const g of this.remoteGraves) {
+      const d = Math.hypot(g.x - this.player.x, g.z - this.player.z);
+      if (d < bestD) { bestD = d; best = g; }
+    }
+    return best;
+  }
+
+  addRemoteDrop(uid: string, item: DroppedItem): void {
+    if (this.remoteDrops.has(uid)) return;
+    this.remoteDrops.set(uid, { ...item });
+    this.emit();
+  }
+
+  removeDropByUid(uid: string): void {
+    const beforeRemote = this.remoteDrops.delete(uid);
+    const beforeLocal = this.droppedItems.length;
+    this.droppedItems = this.droppedItems.filter((d) => (d.uid ?? `${this.netId}:${d.id}`) !== uid);
+    if (beforeRemote || this.droppedItems.length !== beforeLocal) this.emit();
+  }
+
+  drainDropEvents(): Array<{ put?: { uid: string; item: DroppedItem }; remove?: { uid: string } }> {
+    return this.dropOutbox.splice(0);
+  }
+
+  private nearbyDrop(): { drop: DroppedItem; uid: string; remote: boolean } | null {
+    const p = this.player;
+    let best: { drop: DroppedItem; uid: string; remote: boolean } | null = null;
+    let bestD = 2.2;
+    for (const d of this.droppedItems) {
+      const dist = Math.hypot(d.x - p.x, d.z - p.z);
+      if (dist < bestD) {
+        bestD = dist;
+        best = { drop: d, uid: d.uid ?? `${this.netId}:${d.id}`, remote: false };
+      }
+    }
+    for (const [uid, d] of this.remoteDrops) {
+      const dist = Math.hypot(d.x - p.x, d.z - p.z);
+      if (dist < bestD) {
+        bestD = dist;
+        best = { drop: d, uid, remote: true };
+      }
+    }
+    return best;
+  }
+
+  changeRoomWorld(ops: WorldOps): void {
+    if (!this.personal) return;
+    const removed = new Set(ops.remove);
+    this.structures = this.structures.filter((s) => !removed.has(structureKey(s)));
+    for (const put of ops.put) {
+      const have = this.structures.find((s) => structureKey(s) === structureKey(put));
+      if (have) Object.assign(have, { hp: put.hp, open: put.open });
+      else this.structures.push({ ...restoreStructure(put, this.nextStructureId++), y: heightAt(put.x, put.z, this.seed) });
+    }
+    for (const [id, left] of ops.gone) this.markGone(id, left);
+    this.emit();
+  }
+
+  syncClockFrom(clock: WorldClock): void {
+    const { timeOfDay, day } = resolveClock(clock);
+    const diff = Math.abs(timeOfDay - this.timeOfDay);
+    const wrapped = Math.min(diff, 24 - diff);
+    if (wrapped > 0.05 || day !== this.day) {
+      this.timeOfDay = timeOfDay;
+      this.day = day;
+      this.weather = weatherAt(this.seed, this.day * 24 + this.timeOfDay);
+      this.rainIntensity = this.weather.intensity;
+    }
+  }
+
+  syncRainFrom(rainIntensity: number): void {
+    if (Math.abs(this.rainIntensity - rainIntensity) > 0.1) {
+      this.rainIntensity = Math.max(0, Math.min(1, rainIntensity));
+    }
+  }
+
+  private place(world: RoomWorld): void {
+    this.structures = world.structures.map((s) => ({
+      ...restoreStructure(s, this.nextStructureId++), y: heightAt(s.x, s.z, this.seed),
+    }));
+    for (const id of this.depleted.keys()) {
+      const prop = this.props.props[id];
+      if (prop) prop.gone = false;
+    }
+    this.depleted.clear();
+    for (const [id, left] of world.depleted) this.markGone(id, left);
+    this.emit();
+  }
+
+  private markGone(id: number, left: number): void {
+    const prop = this.props.props[id];
+    if (!prop) return;
+    prop.gone = true;
+    this.depleted.set(id, left);
   }
 
   damage(amount: number): void {
@@ -260,12 +539,12 @@ export class GameSimulation {
     this.player.hp = Math.max(0, this.player.hp - amount);
     if (this.player.hp === 0) {
       this.buryBelongings();
+      this.deathOutbox.push({ died: true });
       this.setPhase('dead');
       this.bus.emit('sfx:play', 'gameover');
     }
   }
 
-  /** Only the newest grave stays; anything left in an older one spills onto the ground. */
   private buryBelongings(): void {
     const carried = this.bag.slots.some(Boolean) || Object.values(this.bag.equipment).some(Boolean);
     if (!carried) return;
@@ -280,16 +559,27 @@ export class GameSimulation {
       equipment: { ...this.bag.equipment },
     };
     this.bag.clear();
+    this.graveOutbox.push({
+      put: {
+        x: this.grave.x, y: this.grave.y, z: this.grave.z,
+        slots: this.grave.slots.map((s) => (s ? { ...s } : null)),
+        equipment: { ...this.grave.equipment },
+      },
+    });
   }
 
   private spill(item: ItemId, count: number, x: number, y: number, z: number): void {
-    this.droppedItems.push({ id: this.nextDropId++, item, count, x, y, z });
+    const drop: DroppedItem = { id: this.nextDropId++, item, count, x, y, z };
+    drop.uid = `${this.netId}:${drop.id}`;
+    this.droppedItems.push(drop);
+    this.dropOutbox.push({ put: { uid: drop.uid, item: { ...drop } } });
   }
 
-  /** Takes the buried belongings back without losing anything gathered since. */
   private openGrave(): void {
     const grave = this.grave;
     if (!grave) return;
+    const graveX = grave.x;
+    const graveZ = grave.z;
     const carried = this.bag.slots.filter((s): s is NonNullable<Slot> => !!s);
     const worn = this.bag.equipment;
     this.bag.slots = grave.slots.map((s): Slot => (s ? { ...s } : null));
@@ -298,7 +588,6 @@ export class GameSimulation {
     for (const slot of Object.keys(worn) as EquipSlot[]) {
       const id = worn[slot];
       if (!id) continue;
-      // A backpack changes how many slots exist, so it is never swapped in here.
       if (slot !== 'back' && !this.bag.equipment[slot]) this.bag.equipment[slot] = id;
       else extra.push([id, 1]);
     }
@@ -308,6 +597,7 @@ export class GameSimulation {
       if (lost > 0) this.spill(id, lost, p.x, p.y, p.z);
     }
     this.grave = null;
+    this.graveOutbox.push({ remove: { x: graveX, z: graveZ } });
     this.bus.emit('notice', { type: 'text', text: 'Đã lấy lại vật phẩm tại bia mộ' });
   }
 
@@ -318,6 +608,8 @@ export class GameSimulation {
   private held(): ItemId | null {
     return this.bag.slots[this.selected]?.id ?? null;
   }
+
+  // ---------- Main update ----------
 
   update(dt: number, input: InputState): void {
     if (input.pausePressed && (this.phase === 'playing' || this.phase === 'paused')) {
@@ -331,12 +623,12 @@ export class GameSimulation {
     this.timeOfDay = advanceTimeOfDay(this.timeOfDay, dt);
     if (this.timeOfDay < before) this.day += 1;
     this.weather = weatherAt(this.seed, this.day * 24 + this.timeOfDay);
+    this.rainIntensity = this.weather.intensity;
     this.previous = { x: this.player.x, y: this.player.y, z: this.player.z };
     updateCamera(this.camera, input);
     if (input.select !== null) this.selected = input.select;
 
     const p = this.player;
-    // One button: roll while fighting, otherwise sit down and rest.
     let roll = input.dodge;
     const moving = !!(input.moveX || input.moveZ);
     if (input.sit) {
@@ -412,17 +704,20 @@ export class GameSimulation {
     for (const e of this.effects) e.age += dt;
     this.effects = this.effects.filter((e) => e.age < 0.6);
 
-    const raw = this.creatures.update(dt, {
-      x: p.x, y: p.y, z: p.z, running: p.motion === 'run', nearFire: this.near('campfire', 6),
-    }, this.timeOfDay);
-    for (const shot of this.creatures.consumeShots()) {
-      this.projectiles.push({
-        x: shot.x, y: shot.y, z: shot.z, vx: shot.vx, vy: shot.vy, vz: shot.vz,
-        life: shot.life, damage: shot.damage, arrow: true, hostile: true,
-      });
+    let raw = 0;
+    if (this.creatureAuthority) {
+      raw = this.creatures.update(dt, this.creatureTargets(), this.timeOfDay);
+      for (const shot of this.creatures.consumeShots()) {
+        this.projectiles.push({
+          x: shot.x, y: shot.y, z: shot.z, vx: shot.vx, vy: shot.vy, vz: shot.vz,
+          life: shot.life, damage: shot.damage, arrow: true, hostile: true,
+        });
+      }
+      for (const ev of this.creatures.consumeStrikes()) this.creatureOutbox.push(ev);
+    } else {
+      this.creatures.interpolate(dt);
     }
     this.updateProjectiles(dt);
-    // Rolling grants invulnerability.
     if (raw > 0 && p.dodgeTimer <= 0) {
       const defense = this.bag.stat('defense') + derived(this.progression).defense;
       this.hurtTimer = 4;
@@ -453,17 +748,15 @@ export class GameSimulation {
   private remoteTarget(): RemotePlayer | null {
     const p = this.player;
     return this.remotePlayers
-      .filter((r) => this.inArc(r.x, r.z, this.reach() + 0.6))
+      .filter((r) => !this.deadRemoteIds.has(r.id) && this.inArc(r.x, r.z, this.reach() + 0.6))
       .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] ?? null;
   }
 
   setAuthoritativeState(players: RemotePlayer[], localId: string | null): void {
-    this.remotePlayers = players.filter((p) => p.id !== localId);
-    // PvE, food and rest are simulated here; the server only ever takes health away (PvP).
+    this.remotePlayers = players.filter((p) => p.id !== localId && !this.deadRemoteIds.has(p.id));
     const local = players.find((p) => p.id === localId);
     if (local && this.phase !== 'paused') {
       if (this.serverHp !== null && local.hp < this.serverHp) {
-        // Being brought down in PvP is final, even if food or rest had healed more here.
         this.damage(local.hp <= 0 ? this.player.maxHp : this.serverHp - local.hp);
       }
       this.serverHp = local.hp;
@@ -471,12 +764,11 @@ export class GameSimulation {
     this.emit();
   }
 
-  /** A fresher position for another player than the last server answer. */
   moveRemote(id: string, x: number, z: number, facing: number, pose?: RemotePlayer['pose']): void {
+    if (this.deadRemoteIds.has(id)) return;
     this.remotePlayers = this.remotePlayers.map((p) => (p.id === id ? { ...p, x, z, facing, pose } : p));
   }
 
-  /** Turn toward what is about to be struck, and let alert creatures dodge. */
   private aimSwing(): void {
     const p = this.player;
     const prey = this.target();
@@ -515,7 +807,6 @@ export class GameSimulation {
     this.strikeStructure(id);
   }
 
-  /** Axe or pickaxe takes your own building apart. */
   private strikeStructure(id: ItemId | null): void {
     const p = this.player;
     const s = facingStructure(this.structures, p.x, p.z, p.facing);
@@ -527,7 +818,6 @@ export class GameSimulation {
     this.bus.emit('sfx:play', stone ? 'rockhit' : 'chop');
     if (s.hits < DISMANTLE_HITS) return;
     this.structures = this.structures.filter((o) => o !== s);
-    // Only undamaged pieces come back whole; a burning fire is used up.
     if (s.hp >= STRUCTURE_HP[s.kind] && s.kind !== 'campfire') this.gain(itemForStructure(s.kind), 1);
   }
 
@@ -538,7 +828,6 @@ export class GameSimulation {
       for (const c of hunting) {
         if (Math.hypot(c.x - solid.x, c.z - solid.z) > solid.radius + 0.7) continue;
         const s = this.structures.find((o) => o.id === solid.id);
-        // Four circles make one wall, so each does a share of the damage.
         if (s) s.hp -= SPECIES[c.kind].damage * dt * 0.15;
       }
     }
@@ -568,11 +857,19 @@ export class GameSimulation {
     this.effects.push({ type: 'hit', x: c.x, y: c.y + 0.8, z: c.z, age: 0, radius: crit ? 0.8 : 0.45 });
     this.bus.emit('sfx:play', 'hit');
     if (result.blocked) this.bus.emit('notice', { type: 'text', text: 'Bị đỡ! Hãy đánh khi nó hụt đòn' });
-    if (!result.killed) return;
+    if (!result.killed) {
+      if (!this.creatureAuthority) {
+        this.creatureOutbox.push({ type: 'hit', id: c.id, damage: amount, fromX: this.player.x, fromZ: this.player.z });
+      }
+      return;
+    }
     const spec = SPECIES[c.kind];
     for (const [item, n] of Object.entries(spec.drops)) this.gain(item as ItemId, n);
     this.reward(spec.xp);
     if (c.kind === 'boss') this.updateQuest('defeat_boss');
+    if (!this.creatureAuthority) {
+      this.creatureOutbox.push({ type: 'hit', id: c.id, damage: amount, fromX: this.player.x, fromZ: this.player.z });
+    }
   }
 
   private strikeNode(node: Prop, id: ItemId | null): void {
@@ -586,7 +883,6 @@ export class GameSimulation {
     this.effects.push({ type: 'chip', x: node.x, y: node.y + 0.8, z: node.z, age: 0, radius: 0.5 });
     const last = hits >= rule.hits;
     const wood = rule.tool === 'axe';
-    // The last blow is the tree coming down or the rock splitting.
     this.bus.emit('sfx:play', wood ? (last ? 'treefall' : 'chop') : last ? 'rockbreak' : 'rockhit');
     this.gain(rule.item, rule.yield, true);
     this.reward(2);
@@ -622,7 +918,6 @@ export class GameSimulation {
         this.strike(c, 8 + level * 6 + power * 2);
       }
     } else {
-      // Fireball leads toward the nearest creature ahead.
       const aim = this.creatures.list
         .filter((c) => c.state !== 'dead' && this.inArc(c.x, c.z, 25))
         .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
@@ -692,7 +987,6 @@ export class GameSimulation {
   private updateWorld(dt: number): void {
     for (const [id, left] of this.depleted) {
       const prop = this.props.props[id];
-      // Never respawn on top of the player.
       if (left - dt > 0 || Math.hypot(prop.x - this.player.x, prop.z - this.player.z) < 3) {
         this.depleted.set(id, left - dt);
       } else {
@@ -725,7 +1019,6 @@ export class GameSimulation {
       rain: this.weather.intensity,
     }, dt);
     const full = derived(this.progression).maxStamina;
-    // Dehydration halves stamina capacity.
     p.maxStamina = this.survival.thirst < 15 ? full / 2 : full;
     if (this.sitting) {
       p.stamina += 20 * dt;
@@ -738,8 +1031,8 @@ export class GameSimulation {
 
   private prompt(): Prompt {
     const p = this.player;
-    const drop = this.droppedItems.find((d) => Math.hypot(d.x - p.x, d.z - p.z) < 2.2);
-    if (drop) return { type: 'drop', item: drop.item, count: drop.count };
+    const nearDrop = this.nearbyDrop();
+    if (nearDrop) return { type: 'drop', item: nearDrop.drop.item, count: nearDrop.drop.count };
     if (this.grave && Math.hypot(this.grave.x - p.x, this.grave.z - p.z) < 2.6) return { type: 'grave' };
     const chest = this.chests.find((c) => !c.opened && Math.hypot(c.x - p.x, c.z - p.z) < 2.2);
     if (chest) return { type: 'chest', opened: chest.opened };
@@ -778,15 +1071,19 @@ export class GameSimulation {
     if (!prompt) return;
     const p = this.player;
     if (prompt.type === 'drop') {
-      const drop = this.droppedItems.find((d) => d.item === prompt.item && Math.hypot(d.x - p.x, d.z - p.z) < 2.2);
-      if (!drop) return;
+      const near = this.nearbyDrop();
+      if (!near) return;
+      const { drop, uid } = near;
       const lost = this.bag.add(drop.item, drop.count);
       const gained = drop.count - lost;
       if (gained > 0) this.bus.emit('notice', { type: 'gain', item: drop.item, count: gained });
       if (lost > 0) {
         drop.count = lost;
         this.bus.emit('notice', { type: 'need', reason: 'full' });
-      } else this.droppedItems = this.droppedItems.filter((d) => d !== drop);
+      } else {
+        this.removeDropByUid(uid);
+        this.dropOutbox.push({ remove: { uid } });
+      }
     } else if (prompt.type === 'grave') {
       this.openGrave();
     } else if (prompt.type === 'chest') {
@@ -797,7 +1094,6 @@ export class GameSimulation {
     } else if (prompt.type === 'pickup') {
       const prop = findPickup(this.props, p.x, p.z, p.facing)!;
       const loot = Object.entries(PICKUPS[prop.kind]!) as [ItemId, number][];
-      // Leave it on the ground if the main item cannot fit.
       const [main, amount] = loot[0];
       if (this.bag.add(main, amount) === amount) return void this.bus.emit('notice', { type: 'need', reason: 'full' });
       this.bus.emit('notice', { type: 'gain', item: main, count: amount });
@@ -809,7 +1105,6 @@ export class GameSimulation {
       this.bus.emit('notice', { type: 'text', text: 'Cầm công cụ và nhấn chuột trái để khai thác' });
     } else if (prompt.type === 'door') {
       const door = facingStructure(this.structures, p.x, p.z, p.facing)!;
-      // Never shut a door on yourself.
       if (door.open && Math.hypot(door.x - p.x, door.z - p.z) < 0.9) return;
       door.open = !door.open;
     } else if (prompt.type === 'structure') {
@@ -817,7 +1112,6 @@ export class GameSimulation {
     } else if (prompt.type === 'sand') {
       this.gain('sand', 2);
     } else if (prompt.type === 'water') {
-      // Each waterskin holds 5 portions of lake water (to boil); otherwise drink on the spot.
       if (this.bag.count('water_raw') < this.bag.count('waterskin') * 5) this.gain('water_raw', 1);
       else {
         this.survival.thirst = Math.min(100, this.survival.thirst + 20);
@@ -881,14 +1175,14 @@ export class GameSimulation {
     const stack = this.bag.slots[index];
     if (!stack) return;
     const p = this.player;
-    this.droppedItems.push({
-      id: this.nextDropId++, item: stack.id, count: stack.n, x: p.x, y: p.y, z: p.z,
-    });
+    const drop: DroppedItem = { id: this.nextDropId++, item: stack.id, count: stack.n, x: p.x, y: p.y, z: p.z };
+    drop.uid = `${this.netId}:${drop.id}`;
+    this.droppedItems.push(drop);
+    this.dropOutbox.push({ put: { uid: drop.uid, item: { ...drop } } });
     this.bag.slots[index] = null;
     this.emit();
   }
 
-  /** The worn pack stays on while it is being upgraded. */
   private upgrading(): boolean {
     return !!this.crafting && !!RECIPES.find((r) => r.id === this.crafting!.id)?.from;
   }
@@ -899,7 +1193,6 @@ export class GameSimulation {
     this.emit();
   }
 
-  /** Equip, eat, drink or place whatever is in a slot. */
   useSlot(index: number): boolean {
     const stack = this.bag.slots[index];
     if (this.phase !== 'playing' || !stack) return false;
@@ -918,7 +1211,6 @@ export class GameSimulation {
       const flat = def.place === 'floor_wood';
       const blocked = y < WATER_LEVEL + 0.3 || Math.abs(y - p.y) > 1.2 || this.structures.length >= MAX_STRUCTURES
         || this.props.near(x, z).some((o) => o.radius > 0 && !o.gone && Math.hypot(o.x - x, o.z - z) < o.radius + 0.9)
-        // Floors lie under other things; everything else needs its own space.
         || this.structures.some((s) => (s.kind === 'floor_wood') === flat && Math.hypot(s.x - x, s.z - z) < 1.2)
         || this.creatures.list.some((c) => c.state !== 'dead' && Math.hypot(c.x - x, c.z - z) < 1.2);
       if (blocked) {
@@ -944,7 +1236,6 @@ export class GameSimulation {
     return true;
   }
 
-  /** Test/debug only: stand beside the nearest prop of a kind, or spawn a creature ahead. */
   teleportTo(kind: string): boolean {
     const p = this.player;
     if (kind in SPECIES) {
@@ -1013,12 +1304,18 @@ export class GameSimulation {
       projectiles: this.projectiles.map((b) => ({ ...b })),
       effects: this.effects.map((e) => ({ ...e })),
       structures: this.structures.map((s) => ({ ...s })),
-      droppedItems: this.droppedItems.map((d) => ({ ...d })),
-      grave: this.grave ? {
-        x: this.grave.x, y: this.grave.y, z: this.grave.z,
-        slots: this.grave.slots.map((s) => (s ? { ...s } : null)),
-        equipment: { ...this.grave.equipment },
-      } : null,
+      droppedItems: [
+        ...this.droppedItems.map((d) => ({ ...d })),
+        ...[...this.remoteDrops.values()].map((d) => ({ ...d })),
+      ],
+      grave: (() => {
+        const g = this.grave ?? this.nearestRemoteGrave();
+        return g ? {
+          x: g.x, y: g.y, z: g.z,
+          slots: g.slots.map((s) => (s ? { ...s } : null)),
+          equipment: { ...g.equipment },
+        } : null;
+      })(),
       chests: this.chests.map((c) => ({ ...c })),
       traps: this.traps.map((t) => ({ ...t })),
       questTracker: structuredClone(this.questTracker),

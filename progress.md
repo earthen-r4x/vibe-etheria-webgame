@@ -31,18 +31,6 @@
 ## Âm thanh khai thác (2026-12-23)
 - [x] Âm thanh do chủ dự án cung cấp: chặt cây, cây đổ, cuốc đá, đá vỡ (src/assets/sfx)
 
-## Còn tồn tại
-- Chạy thử với dự án Supabase và hoạt động tốt
-- Bản lưu do client gửi lên, chưa chống gian lận; chơi khách thì mất khi tải lại
-- Tắt tab đột ngột có thể mất tối đa 30 giây tiến trình
-- Model là khối tạm; chưa thử trên thiết bị thật, chưa thử màn hình dọc
-- Cân bằng chiến đấu và giá nâng ba lô cần người chơi thử
-- Chưa có: sóc, gà, gấu, rắn, hang động, khóa mục tiêu
-- Chưa có: mái, pháo/Tesla/cối, máy phát, quyền tổ đội
-
-## Tiếp theo
-Phần còn lại của Phase 3 (sa mạc, vùng độc, thời tiết, rương), sau đó boss rồi nhiều người chơi.
-
 ## Phase 7 — Sinh tồn nâng cao và thao tác đồ (xong, 2026-12-23)
 - [x] Bản đồ 800×800 m, biên và bản đồ nhỏ đồng bộ
 - [x] Quái tăng 35% máu/sát thương, 8% tốc độ
@@ -85,7 +73,6 @@ Phần còn lại của Phase 3 (sa mạc, vùng độc, thời tiết, rương)
 - [x] Ancient Guardian với 3 giai đoạn HP, tăng tốc độ/sát thương theo phase
 - [x] Rương mở một lần và bẫy kích hoạt một lần, có lưu tiến trình
 - [x] Quest tracker 3 nhiệm vụ (sa mạc → rương → boss), lưu trong save
-- [x] Không triển khai multiplayer/server-authoritative; không đổi backend
 - [x] `npm run typecheck`, `npm test`, `npm run build` đạt mã thoát 0
 
 ## Phase 12 — Multiplayer server-authoritative (xong, 2026-12-23)
@@ -145,7 +132,7 @@ Phần còn lại của Phase 3 (sa mạc, vùng độc, thời tiết, rương)
 - [x] Checkbox bật/tắt trong Cài đặt đồ họa
 
 
-## Phase 13 — Sửa lỗi điện thoại, multiplayer và thanh chat (2026-12-23)
+## Phase 20 — Sửa lỗi điện thoại, multiplayer và thanh chat (xong, 2026-12-23)
 - [x] Vùng cần điều khiển không còn che thanh vật phẩm và các nút
 - [x] Máy chủ chỉ được trừ máu (PvP), không ghi đè máu/thể lực; gục ngã xong vào lại được
 - [x] Token hết hạn được làm mới; vũ khí máy chủ không biết được quy đổi
@@ -153,24 +140,109 @@ Phần còn lại của Phase 3 (sa mạc, vùng độc, thời tiết, rương)
 - [x] Thanh chat trên màn hình chơi; bỏ tổ đội và bang hội (bảng cũ trong database vẫn giữ)
 - [x] Hiện rương, bẫy, mưa, nhiệm vụ; tiếng mưa chỉ khi mưa; bia mộ không mất đồ; save cũ giữ rương
 
-Còn tồn tại: chưa thử với máy chủ Supabase thật; đồ đạc và PvE vẫn tính ở máy người chơi nên chưa chống gian lận hoàn toàn.
-
-
-## Phase 14 — Vị trí người chơi khác và tên (2026-12-24)
+## Phase 21 — Vị trí người chơi khác và tên (xong, 2026-12-24)
 - [x] Chuyển sang dự án Supabase ở Singapore
 - [x] Báo lỗi khi không vào được máy chủ và tự thử lại
 - [x] Vị trí gửi thẳng giữa người chơi qua Realtime Broadcast (10 lần/giây), chuyển động được làm mượt; polling vẫn dự phòng và máy chủ vẫn quyết định PvP
 - [x] Đặt và đổi tên người chơi trong bảng Tài khoản
 
-Còn tồn tại: kênh Broadcast công khai, mới dùng để hiển thị; chưa thử Realtime trên máy chủ thật.
-
-
-## Phase 15 — Tỉ lệ giao diện (2026-12-24)
+## Phase 22 — Tỉ lệ giao diện (xong, 2026-12-24)
 - [x] Cài đặt → Tỉ lệ giao diện 70–140% cho HUD, bảng và nút cảm ứng; được lưu lại
 - [x] Màn hình nhỏ tự giới hạn mức phóng to để các nút không đè nhau
 
-
-## Phase 16 — Rời phòng, đồng bộ hoạt ảnh, chat (2026-12-24)
+## Phase 23 — Rời phòng, đồng bộ hoạt ảnh, chat (xong, 2026-12-24)
 - [x] Về menu, đóng trang hoặc AFK 10 phút thì rời phòng; người im lặng quá 90 giây (mất mạng, tắt máy) bị ẩn
 - [x] Đồng bộ đi/chạy/nhảy/bơi/lăn/đánh/ngồi, đồ cầm và trang bị của người khác
 - [x] Tin nhắn chat ẩn sau 30 giây (database vẫn giữ)
+
+## Phase 24 — Thế giới chung của phòng (xong, 2026-12-24)
+- [x] Phòng riêng dùng chung công trình và cây, đá đã khai thác; ban đầu lấy từ người mở phòng
+- [x] Khách không mất công trình của mình; rời phòng thì trở lại như cũ
+- [x] Nhận bản sửa chuyển phòng và kiểm tra cấu hình Supabase từ bản v11 của người dùng
+
+## Phase 25 — Đồng bộ thế giới qua database, CAS chống ghi đè (xong, 2026-12-24)
+- [x] Server `entity_upsert` dùng CAS: `WHERE id = ? AND room_id = ? AND revision = baseRev`; trả `409 REV_CONFLICT` kèm `{ entities, revision }` khi xung đột
+- [x] Client gửi `baseRev` và đọc `revision` từ response; nhận 409 thì gọi `reloadAndReplayFrom` để hoà giải với thay đổi local chưa lưu
+- [x] `structureKey` lượng tử hoá theo grid 0.5 m cho piece và 1 cm cho còn lại (khớp `snapPlacement`), chống lệch key do float
+- [x] `loadWorld` so cả `revision` lẫn content diff; nhánh `by === self` bỏ
+- [x] `receive` nhận `WorldOps` trước khi kiểm tra `known`; ops tới khi `world === null` được buffer và áp sau khi `loadWorld`
+- [x] `loadWorld` poll mỗi 2 giây bất kể `worldDirty`, chỉ bỏ qua full-load khi có thay đổi cấu trúc chưa lưu
+- [x] `exportSave()` không spread `sharedWorld()` nữa → `clock.at` (Date.now) không lọt vào save, round-trip JSON pass
+- [x] `npm run verify` đạt mã thoát 0; 72/72 unit test
+
+## Phase 26 — Đồng hồ thế giới, thời tiết và thời gian chung (xong, 2026-12-24)
+- [x] `WorldClock` (`timeOfDay`, `day`, `at`) đưa vào `RoomWorld`; `resolveClock` ngoại suy theo `Date.now() - at` để hai client vào lúc khác nhau vẫn cùng giờ
+- [x] `rainIntensity` đưa vào `RoomWorld`; `simulation` cập nhật từ `weather.intensity` ở `init`, `update`, `loadSave`
+- [x] `enterRoomWorld` áp `resolveClock(world.clock)`, tính lại `weather` và ưu tiên `world.rainIntensity` nếu có
+- [x] `syncClockFrom` (ngưỡng 3 phút game ≈ 0.05 h) và `syncRainFrom` kéo lại khi lệch nhiều; poll mỗi 2 giây
+- [x] Phòng `world` cũng nạp lại từ DB mỗi lần vào phòng; không còn dòng `if (roomId === 'world') return` trong `syncWorld`
+- [x] Hai tab cùng phòng sau ~2 giây khớp giờ trong ≤ 1 phút game, cùng mưa/nắng, cùng ánh sáng
+
+## Phase 27 — Tối ưu cỏ và render (xong, 2026-12-25)
+- [x] Cỏ chia chunk 8×8 m, mỗi chunk một `InstancedMesh` riêng; di chuyển chỉ tạo/huỷ ~9 chunk ở biên thay vì dựng lại 12–20k blade
+- [x] `frustumCulled = true` theo bounding sphere từng chunk; `castShadow = false` cho cỏ
+- [x] `MeshLambertMaterial` thay cho `MeshStandardMaterial`, vertex color gradient gốc→ngọn, blade cong nhiều đốt thon nhọn
+- [x] Bụi cỏ (clumping) 4–8 blade cùng tông màu; gió 2 tầng; nghiêng nhẹ ±0.1 rad
+- [x] Chunk toàn đá/tuyết/nước bỏ qua từ góc chunk, không sample từng blade
+- [x] `disposeWorld` gọi `Grass.dispose()` thay vì `disposeTree(grass.mesh)` — tránh dispose lặp lại cùng geometry/material
+- [x] `renderer.applySettings` đổi bóng đổ/antialias không đổi logic chất lượng; cỏ vẫn dùng `GRASS[base] * grassDensity`
+- [x] FPS trong game sau tối ưu ổn định hơn khi di chuyển
+
+## Phase 28 — Đồng bộ sinh vật host-authoritative (xong, 2026-12-25)
+- [x] Host là người có `id` nhỏ nhất trong phòng; `isCreatureHost` và `simulation.setCreatureAuthority(isHost)` tự cập nhật khi `state()` poll xong
+- [x] Host chạy `creatures.update(dt, creatureTargets)` với tất cả người chơi trong phòng (mục tiêu gần nhất)
+- [x] Host phát `CreatureSnap[]` qua P2P mỗi 200 ms (`CREATURE_SYNC_MS`); `CreatureNetEvent` (strike, shots) đẩy ngay
+- [x] Non-host không chạy AI; `applySnapshot` lưu target, `interpolate(dt)` nội suy tuyến tính mỗi frame
+- [x] Nội suy tuyến tính đúng điểm đến sau 200 ms; nếu snapshot đến trễ thì ngoại suy tối đa 100 ms; teleport (respawn, xuất hiện lần đầu, cách > 30 m) snap tức thời
+- [x] `serverTick(0.1)` chạy trên host khi local `paused` hoặc `dead` → sinh vật không đứng yên cho cả phòng khi host ấn ESC
+- [x] Non-host gửi `creatureHit` lên host khi đánh trúng; host `hitById` áp dụng và phát lại snapshot chuẩn
+- [x] `applySyncedStrike` kiểm tra `targetId` (chỉ nhận đòn đánh vào chính mình), khoảng cách và `dodgeTimer`
+
+## Phase 29 — Đồng bộ bia mộ, đồ rơi và trạng thái chết (xong, 2026-12-25)
+- [x] `GravePacket` (`gravePut` / `graveRemove`) qua P2P; `remoteGraves` lưu trên client; `getSnapshot().grave` trả bia ưu tiên của mình, không có thì bia gần nhất
+- [x] `DroppedItem.uid` (`<netId>:<id>`) định danh xuyên client; `dropPut` / `dropRemove` qua P2P; `remoteDrops` map trên client
+- [x] `nearbyDrop` gộp cả đồ local và đồ remote; `interact` nhặt đồ remote thì phát `dropRemove`
+- [x] `exportSave()` không lưu `uid` → round-trip JSON test vẫn pass
+- [x] `DeathPacket` (`died` / `revived`) qua P2P; `deadRemoteIds` ẩn avatar người chết; `markRemoteDead/Alive` lọc khỏi `remotePlayers` và `creatureTargets`
+- [x] `remoteTarget` bỏ qua người chơi đã chết (không thể chém xác)
+- [x] Khi người chơi chết: `buryBelongings` phát `gravePut`, `deathOutbox` phát `died`; khi hồi sinh: `start()` phát `revived`
+- [x] `setAuthoritativeState` và `moveRemote` lọc `deadRemoteIds` để poll không kéo avatar chết trở lại
+
+## Phase 30 — Dọn dẹp và hoàn thiện (xong, 2026-12-25)
+- [x] Thêm `[Dd]esktop.ini` vào `.gitignore`; hướng dẫn `git rm --cached` cho file đã track trước đó
+- [x] Đưa `CREATURE_SYNC_MS` sang `creatures.ts` để `simulation` dùng chung, tránh hai hằng số lệch nhau
+- [x] `serve` Edge Function `entity_upsert`/`entity_state` dùng CAS atomic (`WHERE revision = baseRev`), insert lần đầu trả `revision = 1`, race insert → 409
+- [x] `npm run verify` đạt mã thoát 0; 72/72 unit test xanh
+
+## Còn tồn tại
+- Chạy thử với dự án Supabase thật ở Singapore (đã deploy nhưng chưa có stress test nhiều người)
+- Bản lưu do client gửi lên, chưa chống gian lận; chơi khách thì mất khi tải lại
+- Tắt tab đột ngột có thể mất tối đa ~30 giây tiến trình (chu kỳ autosave)
+- Model là khối tạm; chưa thử trên thiết bị thật, chưa thử màn hình dọc
+- Cân bằng chiến đấu và giá nâng ba lô cần người chơi thử
+- Rương và bẫy vẫn là state cục bộ, chưa đồng bộ giữa các máy
+- Chưa có chuyển host tự động khi host rời phòng giữa chừng (chọn lại khi `state()` poll xong, có thể trễ ~500 ms)
+- Bia mộ không lưu DB: người vào phòng sau khi đã có người chết sẽ không thấy bia cũ
+- Đồ rơi không lưu DB: tương tự bia mộ, chỉ đồng bộ trong phiên chơi
+- Sinh vật không lưu DB: khi phòng vắng rồi vào lại, quái sinh lại theo seed
+- Phòng `world` đang chia sẻ thế giới qua DB; UI mô tả cũ ("mỗi người một bản") có thể gây nhầm lẫn cho người chơi mới
+- Chưa có: sóc, gà, gấu, rắn, hang động, khóa mục tiêu
+- Chưa có: mái, pháo/Tesla/cối, máy phát, quyền tổ đội
+
+## Tiếp theo
+- Đồng bộ rương và bẫy qua P2P (cùng cơ chế với bia mộ và đồ rơi)
+- Chuyển host tức thời khi host rời (bỏ phụ thuộc vào poll 500 ms)
+- Lưu bia mộ và đồ rơi vào `RoomWorld` để người vào muộn cũng thấy
+- Stress test 4+ người cùng phòng, đo payload `entity_upsert`
+- Thử trên thiết bị thật (iOS Safari, Android Chrome) và màn hình dọc
+- Hoàn thiện Phase 4 còn lại: mái, pháo/Tesla/cối, máy phát, quyền tổ đội
+
+## Phase 31 — Xóa và đổi tên phòng (2026-12-25)
+- [x] Chủ phòng (người mở tên phòng đầu tiên) đổi tên hoặc xóa được phòng; không áp dụng cho `world`
+- [x] Đổi tên chuyển theo thế giới phòng và chat; người khác trong phòng được đưa về `world` kèm thông báo
+- [x] `entity_upsert` nhận tới 128 KB (các action khác giữ 16 KB), xử lý mục tồn đọng về giới hạn payload
+- [ ] Cần deploy lại Edge Function `etheria-authoritative`
+
+## Phase 32 — Toàn màn hình (2026-12-26)
+- [x] Cài đặt → Toàn màn hình; ô tự bỏ chọn khi thoát bằng Esc; bị mờ trên trình duyệt không hỗ trợ (ví dụ Safari trên iPhone)
+- [x] Không lưu lại: trình duyệt chỉ cho bật toàn màn hình sau một thao tác của người chơi
